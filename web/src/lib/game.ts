@@ -3,7 +3,7 @@ export interface ApiPrice { currency: string; initial: number; final: number; di
 export interface ApiReviews { score: number; score_desc: string; positive: number; negative: number; total: number }
 export interface ApiGame {
   appid: number; name: string; playtime: number | null; playtime_2weeks?: number; last_played?: number | null;
-  cover?: string | null; header?: string | null; loaded: boolean; delisted?: boolean; is_free?: boolean | null;
+  cover?: string | null; header?: string | null; hero?: string | null; logo?: string | null; loaded: boolean; delisted?: boolean; is_free?: boolean | null;
   price?: ApiPrice | null; metacritic?: number | null; reviews?: ApiReviews | null; developers?: string | null;
   publishers?: string | null; genres?: string | null; release_year?: number | null; short_desc?: string | null;
 }
@@ -17,8 +17,10 @@ export interface Game {
   p: number | null; o: number | null; d: number; pf: string | null; pc: string | null;
   r: number | null; rd: string | null; rs: number | null; rev: number;
   m: number | null; y: number | null; g: string; gs: string; dev: string; pub: string; desc: string;
-  cover: string | null; header: string | null; loaded: boolean; delisted: boolean;
+  cover: string | null; header: string | null; hero: string | null; logo: string | null; loaded: boolean; delisted: boolean;
   ach: Achievements | null; imC: HTMLImageElement | null; imH: HTMLImageElement | null; glow: string | null | undefined; imgState: number;
+  /* 光盘印刷面：宣传大图、logo 和 logo 去掉透明边后的范围 */
+  imHero: HTMLImageElement | null; imLogo: HTMLImageElement | null; logoBox: [number, number, number, number] | null; discState: number;
 }
 
 const SHELLS = ["#26282c", "#2f3237", "#e3dfd5", "#353d48", "#26282c"];
@@ -33,12 +35,12 @@ export function fields(a: ApiGame) {
     p: pr ? pr.final / 100 : a.is_free ? 0 : null, o: pr ? pr.initial / 100 : null, d: pr ? pr.discount : 0, pf: pr ? pr.formatted : null, pc: pr ? pr.currency : null,
     r: rv && rv.total ? Math.round(rv.positive / rv.total * 100) : null, rd: rv ? rv.score_desc : null, rs: rv ? rv.score : null, rev: rv ? rv.total : 0,
     m: a.metacritic ?? null, y: a.release_year ?? null, g: a.genres ? a.genres.split("、")[0]! : "", gs: a.genres || "", dev: a.developers || "", pub: a.publishers || "", desc: a.short_desc || "",
-    cover: a.cover ?? null, header: a.header ?? null, loaded: a.loaded, delisted: !!a.delisted,
+    cover: a.cover ?? null, header: a.header ?? null, hero: a.hero ?? null, logo: a.logo ?? null, loaded: a.loaded, delisted: !!a.delisted,
   };
 }
 export function mkGame(a: ApiGame): Game {
   const k = hash(a.name + "#" + a.appid);
-  return { i: 0, k, hu: k % 360, pat: k % 6, f: (k >>> 4) % 4, shell: SHELLS[(k >>> 2) % 5]!, ach: null, imC: null, imH: null, glow: undefined, imgState: 0, ...fields(a) };
+  return { i: 0, k, hu: k % 360, pat: k % 6, f: (k >>> 4) % 4, shell: SHELLS[(k >>> 2) % 5]!, ach: null, imC: null, imH: null, glow: undefined, imgState: 0, imHero: null, imLogo: null, logoBox: null, discState: 0, ...fields(a) };
 }
 
 export const money = (v: number, cur?: string | null) => {

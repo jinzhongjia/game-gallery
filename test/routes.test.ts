@@ -280,6 +280,8 @@ describe("library", () => {
       short_desc: "传送门续作",
     });
     expect(portal.cover).toMatch(/^\/img\?u=.*library_600x900\.jpg$/);
+    expect(portal.hero).toMatch(/^\/img\?u=.*library_hero\.jpg$/);
+    expect(portal.logo).toMatch(/^\/img\?u=.*logo\.png$/);
     expect(lib.games.find((g: { appid: number }) => g.appid === 440)).toMatchObject({ is_free: true, price: null });
     expect(lib.games.find((g: { appid: number }) => g.appid === 999)).toMatchObject({ delisted: true, loaded: true });
     // 数据都新鲜，不再入队

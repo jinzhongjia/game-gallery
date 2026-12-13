@@ -128,19 +128,65 @@ export function cartLabel(g: Game) {
   const W = 360, H = 300, c = cvs(W, H), x = ctx(c);
   x.save(); rr(x, 0, 0, W, H, 18); x.clip(); art(x, g, W, H); coverText(x, g, W, H, 22); x.restore(); return c;
 }
+/* 光盘印刷面：比例照真盘来。中孔 0.134（几何体上挖的），透明塑料区到 0.25，镜面环到 0.31，外面才是印刷区 */
+const HUB = .25, MIRROR = .31;
 export function discFace(g: Game) {
-  const S = 384, C = S / 2, c = cvs(S, S), x = ctx(c), hr = C * .36;
-  x.save(); x.beginPath(); x.arc(C, C, C, 0, 7); x.clip(); art(x, g, S, S);
-  x.fillStyle = "rgba(0,0,0,.28)"; x.beginPath(); x.arc(C, C, hr + 7, 0, 7); x.fill();
-  const hg = x.createRadialGradient(C, C, C * .13, C, C, hr); hg.addColorStop(0, "#9ba2ab"); hg.addColorStop(.55, "#dadde2"); hg.addColorStop(1, "#c2c7ce");
-  x.fillStyle = hg; x.beginPath(); x.arc(C, C, hr, 0, 7); x.fill();
-  x.strokeStyle = "rgba(0,0,0,.16)"; x.lineWidth = 1.5; x.beginPath(); x.arc(C, C, C * .22, 0, 7); x.stroke();
-  if (!hasArt(g, S, S)) {
-    const fam = font(g), ft = fitTitle(x, g.n, fam, S * .6, 2, 30, 13); x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillStyle = "#fff"; x.font = `${fam.w} ${ft.s}px ${fam.f}`;
-    x.shadowColor = "rgba(0,0,0,.5)"; x.shadowBlur = 8; ft.lines.forEach((l, i) => x.fillText(l, C, C + hr + ft.s * 1.3 + i * ft.s * 1.08)); x.shadowBlur = 0;
-    x.font = `500 12px ${UI}`; x.fillStyle = "rgba(255,255,255,.75)"; x.fillText(metaLine(g), C, C - hr - 16);
+  const S = 512, C = S / 2, c = cvs(S, S), x = ctx(c);
+  x.save(); x.beginPath(); x.arc(C, C, C, 0, 7); x.clip();
+  discPrint(x, g, S, C);
+  /* 镜面环：亮银色，带几圈细纹 */
+  let gr = x.createRadialGradient(C, C, C * HUB, C, C, C * MIRROR);
+  gr.addColorStop(0, "#8d939b"); gr.addColorStop(.35, "#e9ecf0"); gr.addColorStop(.7, "#b5bbc3"); gr.addColorStop(1, "#d6dadf");
+  x.fillStyle = gr; x.beginPath(); x.arc(C, C, C * MIRROR, 0, 7); x.fill();
+  /* 透明塑料区：看起来是烟灰色的透明片，压着几圈同心纹 */
+  gr = x.createRadialGradient(C, C, C * .13, C, C, C * HUB);
+  gr.addColorStop(0, "#3a3e45"); gr.addColorStop(.8, "#4b5058"); gr.addColorStop(1, "#5d636c");
+  x.fillStyle = gr; x.beginPath(); x.arc(C, C, C * HUB, 0, 7); x.fill();
+  x.lineWidth = 1;
+  for (const [r, a] of [[.16, .22], [.19, .12], [.215, .18], [HUB, .35], [MIRROR, .28]] as const) { x.strokeStyle = `rgba(255,255,255,${a})`; x.beginPath(); x.arc(C, C, C * r, 0, 7); x.stroke() }
+  x.strokeStyle = "rgba(0,0,0,.35)"; x.lineWidth = 2; x.beginPath(); x.arc(C, C, C * MIRROR + 1, 0, 7); x.stroke();
+  /* 外缘一圈很细的透明边 */
+  x.strokeStyle = "rgba(225,230,236,.55)"; x.lineWidth = 4; x.beginPath(); x.arc(C, C, C - 2, 0, 7); x.stroke();
+  x.restore(); return c;
+}
+function discPrint(x: Ctx, g: Game, S: number, C: number) {
+  /* 底图：宣传大图（不带字）> 模糊的封面 > 生成图 */
+  if (g.imHero) {
+    const im = g.imHero, s = Math.max(S / im.naturalWidth, S / im.naturalHeight) * 1.08, w = im.naturalWidth * s, h = im.naturalHeight * s;
+    x.drawImage(im, (S - w) / 2, (S - h) / 2, w, h);
+  } else if (g.imC || g.imH) {
+    blurFill(x, (g.imC || g.imH)!, 0, 0, S, S);
+  } else artBase(x, g, S, S);
+  /* 下半圈压暗一点，logo 才清楚；边上再压一圈，像印刷的晕边 */
+  let gr = x.createLinearGradient(0, C * 1.1, 0, S); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.55)"); x.fillStyle = gr; x.fillRect(0, C * 1.1, S, S);
+  gr = x.createRadialGradient(C, C, C * .7, C, C, C); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.35)"); x.fillStyle = gr; x.fillRect(0, 0, S, S);
+  /* logo 放在中孔下面那一段弧里 */
+  const bw = C * 1.12, bh = C * .36, by = C * (1 + MIRROR + .1);
+  x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 10;
+  if (g.imLogo && g.logoBox) {
+    const [lx, ly, lw, lh] = g.logoBox, s = Math.min(bw / lw, bh / lh), w = lw * s, h = lh * s;
+    x.drawImage(g.imLogo, lx, ly, lw, lh, C - w / 2, by + (bh - h) / 2, w, h);
+  } else {
+    const fam = font(g), ft = fitTitle(x, g.n, fam, bw, 2, 44, 14), lh = ft.s * 1.05, top = by + (bh - lh * ft.lines.length) / 2 + ft.s * .85;
+    x.font = `${fam.w} ${ft.s}px ${fam.f}`; x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic";
+    ft.lines.forEach((l, i) => x.fillText(l, C, top + i * lh));
   }
-  x.strokeStyle = "rgba(255,255,255,.22)"; x.lineWidth = 3; x.beginPath(); x.arc(C, C, C - 2, 0, 7); x.stroke(); x.restore(); return c;
+  x.restore();
+  /* 外圈底部的小字，像真盘上的版权行 */
+  const fine = [g.y ? "© " + g.y : "", g.pub || g.dev].filter(Boolean).join(" ").toUpperCase();
+  if (fine) arcText(x, fine.length > 48 ? fine.slice(0, 47) + "…" : fine, C, C * .915, `500 ${Math.round(S / 46)}px ${UI}`, "rgba(255,255,255,.62)");
+}
+/* 沿底部的弧写字，字头朝圆心，从左往右读 */
+function arcText(x: Ctx, t: string, C: number, r: number, f: string, color: string) {
+  x.save(); x.font = f; x.fillStyle = color; x.textAlign = "center"; x.textBaseline = "middle";
+  const chars = [...t], ws = chars.map(ch => x.measureText(ch).width + 1.2), total = ws.reduce((a, b) => a + b, 0);
+  let a = Math.PI / 2 + total / r / 2;
+  chars.forEach((ch, i) => {
+    const w = ws[i]!, mid = a - w / r / 2;
+    x.save(); x.translate(C + r * Math.cos(mid), C + r * Math.sin(mid)); x.rotate(mid - Math.PI / 2); x.fillText(ch, 0, 0); x.restore();
+    a -= w / r;
+  });
+  x.restore();
 }
 export function spineArt(g: Game) {
   const W = 48, H = 600, c = cvs(W, H), x = ctx(c), gr = x.createLinearGradient(0, 0, 0, H);

@@ -225,6 +225,9 @@ export function mergeGame(g: OwnedGame, a: AppInfo | undefined) {
     last_played: g.last_played,
     cover: img(`${cdn}/library_600x900.jpg`),
     header: img(a?.header_image ?? `${cdn}/header.jpg`),
+    // 光盘印刷面用：不带字的宣传大图 + 透明底的官方 logo（老游戏可能没有，前端会退回）
+    hero: img(`${cdn}/library_hero.jpg`),
+    logo: img(`${cdn}/logo.png`),
     loaded: !!a && a.details_at !== null,
     delisted: a?.ok === 0,
     is_free: a?.is_free === null || a?.is_free === undefined ? null : a.is_free === 1,

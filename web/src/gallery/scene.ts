@@ -2,7 +2,7 @@
 import * as T from "three";
 import { type Game, type Skin, type Lay, clamp, sm, ease, mod } from "../lib/game";
 import * as A from "./art";
-import { loadImg } from "./images";
+import { loadImg, loadDiscArt } from "./images";
 
 /* 沿用原来的配色和亮度：颜色按旧版方式处理，灯光强度乘 π（新版 three.js 灯光单位变了） */
 T.ColorManagement.enabled = false;
@@ -224,6 +224,7 @@ export class Gallery {
     for (const [k, v] of Object.entries(it.body)) v.visible = k === this.skin;
     this.makeMirror(it, b); it.mirSkin = this.skin;
     loadImg(it.g, g => { this.invalidate(g); this.ev.onImage(g) });
+    if (this.skin === "disc") loadDiscArt(it.g, g => { this.invalidate(g); this.ev.onImage(g) });
   }
   private disposeTree(o: T.Object3D) {
     const keep = new Set<unknown>(this.mats.values()); for (const m of this.mats.values()) keep.add((m as T.MeshStandardMaterial).map);
