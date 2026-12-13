@@ -1,0 +1,222 @@
+/* 封面和印刷面：全部用 canvas 现画 */
+import { type Game, metaLine, priceTxt, tier, storeUrl } from "../lib/game";
+import { qrMatrix } from "../lib/qr";
+
+type Ctx = CanvasRenderingContext2D;
+type Img = HTMLImageElement;
+export const UI = 'Inter,"Noto Sans SC",system-ui,sans-serif';
+export const FONTS = [
+  { f: '"Archivo Black","Noto Sans SC",sans-serif', w: 400 }, { f: '"Cinzel","Noto Sans SC",serif', w: 700 },
+  { f: '"DM Serif Display","Noto Sans SC",serif', w: 400 }, { f: '"Space Grotesk","Noto Sans SC",sans-serif', w: 700 },
+];
+type Font = (typeof FONTS)[number];
+const font = (g: Game) => FONTS[g.f]!;
+
+export function rng(k: number) { let s = k || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 } }
+export function cvs(w: number, h: number) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c }
+const ctx = (c: HTMLCanvasElement) => c.getContext("2d") as Ctx;
+export function rr(x: Ctx, X: number, Y: number, W: number, H: number, R: number) {
+  x.beginPath(); x.moveTo(X + R, Y); x.arcTo(X + W, Y, X + W, Y + H, R); x.arcTo(X + W, Y + H, X, Y + H, R); x.arcTo(X, Y + H, X, Y, R); x.arcTo(X, Y, X + W, Y, R); x.closePath();
+}
+function wrapChars(x: Ctx, s: string, w: number) {
+  const out: string[] = []; let line = "";
+  for (const ch of s) { if (x.measureText(line + ch).width > w && line) { out.push(line); line = ch.trim() ? ch : "" } else line += ch }
+  if (line) out.push(line); return out;
+}
+function fitTitle(x: Ctx, text: string, fam: Font, maxW: number, maxLines: number, start: number, min: number) {
+  for (let s = start; s >= min; s -= 2) {
+    x.font = `${fam.w} ${s}px ${fam.f}`; const lines: string[] = []; let line = "", ok = true;
+    for (const w of text.split(" ")) {
+      const t = line ? line + " " + w : w;
+      if (x.measureText(t).width <= maxW) line = t;
+      else { if (x.measureText(w).width > maxW) { ok = false; break } if (line) lines.push(line); line = w }
+    }
+    if (line) lines.push(line);
+    if (ok && lines.length <= maxLines) return { s, lines };
+  }
+  x.font = `${fam.w} ${min}px ${fam.f}`; return { s: min, lines: wrapChars(x, text, maxW).slice(0, maxLines) };
+}
+function drawImg(x: Ctx, img: CanvasImageSource & { naturalWidth: number; naturalHeight: number }, X: number, Y: number, W: number, H: number) {
+  const s = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * s, h = img.naturalHeight * s;
+  x.drawImage(img, X + (W - w) / 2, Y + (H - h) / 2, w, h);
+}
+/* 先把图缩成很小再拉大，等于一层模糊，各浏览器都支持 */
+function blurFill(x: Ctx, img: Img, X: number, Y: number, W: number, H: number) {
+  const t = cvs(24, 24); drawImg(ctx(t), img, 0, 0, 24, 24);
+  x.save(); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high"; x.drawImage(t, X - W * .1, Y - H * .1, W * 1.2, H * 1.2);
+  x.fillStyle = "rgba(0,0,0,.35)"; x.fillRect(X, Y, W, H); x.restore();
+}
+function drawFit(x: Ctx, img: Img, X: number, Y: number, W: number, H: number) {
+  const s = Math.min(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * s, h = img.naturalHeight * s;
+  x.drawImage(img, X + (W - w) / 2, Y + (H - h) / 2, w, h);
+}
+/* 封面怎么画：竖的地方（光盘盒、光盘）用竖版封面铺满；横的地方（卡带标签）用带游戏名的横版头图，完整放进去，上下空白用它自己的模糊底补上 */
+function pickImg(g: Game, W: number, H: number): ["fill" | "fit", Img] | null {
+  if (H >= W * .95 && g.imC) return ["fill", g.imC];
+  if (g.imH) return ["fit", g.imH];
+  if (g.imC) return ["fit", g.imC];
+  return null;
+}
+const hasArt = (g: Game, W: number, H: number) => !!pickImg(g, W, H);
+function art(x: Ctx, g: Game, W: number, H: number) {
+  const p = pickImg(g, W, H);
+  if (!p) { artBase(x, g, W, H); return }
+  if (p[0] === "fill") { drawImg(x, p[1], 0, 0, W, H); return }
+  blurFill(x, p[1], 0, 0, W, H); x.save(); x.shadowColor = "rgba(0,0,0,.45)"; x.shadowBlur = W * .05; drawFit(x, p[1], 0, 0, W, H); x.restore();
+}
+/* 没有封面图时的抽象海报：六种构图，颜色从名字算出来 */
+function artBase(x: Ctx, g: Game, W: number, H: number) {
+  const r = rng(g.k * 7 + 3), h = g.hu, m = Math.min(W, H);
+  const c1 = `hsl(${h} 40% 13%)`, c2 = `hsl(${(h + 28) % 360} 46% 23%)`, A = `hsl(${h} 76% 60%)`, B = `hsl(${(h + 150) % 360} 58% 64%)`, L = `hsl(${h} 40% 92%)`;
+  let gr = x.createLinearGradient(0, 0, W * .4, H); gr.addColorStop(0, c2); gr.addColorStop(1, c1); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  x.save();
+  if (g.pat === 0) {
+    const cx = W * (.3 + r() * .4), cy = H * .4, R = m * .34, sg = x.createLinearGradient(0, cy - R, 0, cy + R); sg.addColorStop(0, B); sg.addColorStop(1, A);
+    x.fillStyle = sg; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill(); x.fillStyle = c1;
+    for (let i = 0; i < 6; i++) x.fillRect(0, cy + R * (.05 + i * .17), W, R * (.02 + i * .026));
+  } else if (g.pat === 1) {
+    x.translate(W / 2, H * .42); x.rotate(-.5 - r() * .3);
+    for (let i = -4; i <= 4; i++) { x.fillStyle = i % 2 ? A : B; x.globalAlpha = .14 + Math.abs(i) % 3 * .24; x.fillRect(-W * 1.5, i * m * .19, W * 3, m * .09) }
+  } else if (g.pat === 2) {
+    const cx = r() < .5 ? 0 : W, cy = H * r() * .4; x.lineWidth = m * .034;
+    for (let i = 1; i < 11; i++) { x.strokeStyle = i % 3 === 0 ? A : `rgba(255,255,255,${.05 + i * .012})`; x.beginPath(); x.arc(cx, cy, i * m * .12, 0, 7); x.stroke() }
+  } else if (g.pat === 3) {
+    x.fillStyle = L; x.beginPath(); x.arc(W * (.2 + r() * .6), H * .2, m * .07, 0, 7); x.fill();
+    for (let l = 0; l < 4; l++) {
+      const base = H * (.46 + l * .1); x.fillStyle = l === 0 ? B : `hsl(${h} ${38 + l * 8}% ${44 - l * 9}%)`; x.beginPath(); x.moveTo(0, H); x.lineTo(0, base); let xx = 0;
+      while (xx < W) { const st = W * (.12 + r() * .18); x.lineTo(xx + st / 2, base - H * (.05 + r() * .13)); xx += st; x.lineTo(xx, base - H * r() * .04) }
+      x.lineTo(W, H); x.closePath(); x.fill();
+    }
+  } else if (g.pat === 4) {
+    const u = m * .16;
+    for (let i = 0; i < 8; i++) {
+      x.fillStyle = [A, B, L, c2][i % 4]!; x.globalAlpha = .88;
+      x.fillRect(Math.floor(r() * W / u) * u, Math.floor(r() * (H * .6) / u) * u, u * (1 + Math.floor(r() * 3)), u * (1 + Math.floor(r() * 2)));
+    }
+  } else {
+    const fam = font(g); x.font = `${fam.w} ${Math.round(m * 1.05)}px ${fam.f}`; x.textBaseline = "alphabetic";
+    x.globalAlpha = .25; x.fillStyle = B; x.fillText(g.n[0] ?? "", W * .13, H * .8); x.globalAlpha = .92; x.fillStyle = A; x.fillText(g.n[0] ?? "", W * .07, H * .75);
+  }
+  x.restore();
+  gr = x.createLinearGradient(0, H * .42, 0, H); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.66)"); x.fillStyle = gr; x.fillRect(0, H * .42, W, H * .58);
+  for (let i = 0, n = W * H / 240; i < n; i++) { x.fillStyle = r() < .5 ? "rgba(255,255,255,.035)" : "rgba(0,0,0,.05)"; x.fillRect(r() * W, r() * H, 1.3, 1.3) }
+}
+function coverText(x: Ctx, g: Game, W: number, H: number, P: number) {
+  if (hasArt(g, W, H)) return;
+  const s = W / 320, fam = font(g); x.save(); x.textBaseline = "alphabetic"; x.textAlign = "left";
+  x.fillStyle = "rgba(255,255,255,.78)"; x.font = `500 ${Math.round(12 * s)}px ${UI}`; x.fillText(metaLine(g), P, P + 11 * s);
+  x.fillStyle = "rgba(255,255,255,.62)"; x.font = `400 ${Math.round(11 * s)}px ${UI}`; x.fillText(g.dev.length > 30 ? g.dev.slice(0, 29) + "…" : g.dev, P, H - P);
+  const ft = fitTitle(x, g.n, fam, W - P * 2, 3, Math.round(40 * s), Math.round(15 * s)), lh = ft.s * 1.05, base = H - P - 20 * s;
+  x.fillStyle = "#fff"; x.font = `${fam.w} ${ft.s}px ${fam.f}`; x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = 8 * s;
+  ft.lines.forEach((l, j) => x.fillText(l, P, base - (ft.lines.length - 1 - j) * lh)); x.restore();
+}
+
+const covers = new Map<number, HTMLCanvasElement>(), thumbs = new Map<number, string>();
+/* 封面图到了或数据更新了：丢掉缓存，下次重画 */
+export function forgetArt(g: Game) { covers.delete(g.i); thumbs.delete(g.i) }
+export function caseCover(g: Game) {
+  let c = covers.get(g.i);
+  if (!c) { const W = 320, H = 445; c = cvs(W, H); const x = ctx(c); art(x, g, W, H); coverText(x, g, W, H, 24); covers.set(g.i, c) }
+  return c;
+}
+export function thumb(g: Game) {
+  let t = thumbs.get(g.i);
+  if (!t) { const c = cvs(160, 222); ctx(c).drawImage(caseCover(g), 0, 0, 160, 222); t = c.toDataURL("image/png"); thumbs.set(g.i, t) }
+  return t;
+}
+export function cartLabel(g: Game) {
+  const W = 360, H = 300, c = cvs(W, H), x = ctx(c);
+  x.save(); rr(x, 0, 0, W, H, 18); x.clip(); art(x, g, W, H); coverText(x, g, W, H, 22); x.restore(); return c;
+}
+export function discFace(g: Game) {
+  const S = 384, C = S / 2, c = cvs(S, S), x = ctx(c), hr = C * .36;
+  x.save(); x.beginPath(); x.arc(C, C, C, 0, 7); x.clip(); art(x, g, S, S);
+  x.fillStyle = "rgba(0,0,0,.28)"; x.beginPath(); x.arc(C, C, hr + 7, 0, 7); x.fill();
+  const hg = x.createRadialGradient(C, C, C * .13, C, C, hr); hg.addColorStop(0, "#9ba2ab"); hg.addColorStop(.55, "#dadde2"); hg.addColorStop(1, "#c2c7ce");
+  x.fillStyle = hg; x.beginPath(); x.arc(C, C, hr, 0, 7); x.fill();
+  x.strokeStyle = "rgba(0,0,0,.16)"; x.lineWidth = 1.5; x.beginPath(); x.arc(C, C, C * .22, 0, 7); x.stroke();
+  if (!hasArt(g, S, S)) {
+    const fam = font(g), ft = fitTitle(x, g.n, fam, S * .6, 2, 30, 13); x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillStyle = "#fff"; x.font = `${fam.w} ${ft.s}px ${fam.f}`;
+    x.shadowColor = "rgba(0,0,0,.5)"; x.shadowBlur = 8; ft.lines.forEach((l, i) => x.fillText(l, C, C + hr + ft.s * 1.3 + i * ft.s * 1.08)); x.shadowBlur = 0;
+    x.font = `500 12px ${UI}`; x.fillStyle = "rgba(255,255,255,.75)"; x.fillText(metaLine(g), C, C - hr - 16);
+  }
+  x.strokeStyle = "rgba(255,255,255,.22)"; x.lineWidth = 3; x.beginPath(); x.arc(C, C, C - 2, 0, 7); x.stroke(); x.restore(); return c;
+}
+export function spineArt(g: Game) {
+  const W = 48, H = 600, c = cvs(W, H), x = ctx(c), gr = x.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, `hsl(${g.hu} 40% 22%)`); gr.addColorStop(1, `hsl(${g.hu} 42% 11%)`);
+  x.fillStyle = gr; x.fillRect(0, 0, W, H); x.save(); x.translate(W / 2 + 1, 28); x.rotate(Math.PI / 2);
+  const fam = font(g), ft = fitTitle(x, g.n, fam, H - 96, 1, 24, 11);
+  x.font = `${fam.w} ${ft.s}px ${fam.f}`; x.fillStyle = "#fff"; x.textBaseline = "middle"; x.fillText(ft.lines[0] || g.n, 0, 0); x.restore();
+  x.fillStyle = "rgba(255,255,255,.6)"; x.font = `500 12px ${UI}`; x.textAlign = "center"; x.fillText(g.y ? String(g.y) : "", W / 2, H - 18); return c;
+}
+/* 在 K 倍画布上按整像素画二维码，四周留白，保证手机能扫 */
+function drawQR(x: Ctx, text: string, X: number, Y: number, S: number, K: number) {
+  const q = qrMatrix(text); if (!q) return false;
+  const Z = 3, tot = q.n + Z * 2, m = Math.max(1, Math.floor(S * K / tot)), px = m * tot, ox = Math.round(X * K + (S * K - px)), oy = Math.round(Y * K + (S * K - px));
+  x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = "#fff"; x.fillRect(ox, oy, px, px); x.fillStyle = "#000";
+  for (let yy = 0; yy < q.n; yy++) for (let xx = 0; xx < q.n; xx++) if (q.dark(xx, yy)) x.fillRect(ox + (xx + Z) * m, oy + (yy + Z) * m, m, m);
+  x.restore(); return true;
+}
+/* 拿在手里那一款的背面：名字、简介、评测、价格，右下角是指向商店页的二维码 */
+export function backArt(g: Game, kind: "cart" | "case") {
+  const cart = kind === "cart", W = cart ? 300 : 320, H = cart ? 204 : 445, P = cart ? 16 : 22, K = 2, c = cvs(W * K, H * K), x = ctx(c); x.scale(K, K);
+  x.fillStyle = "#ecebe6"; x.fillRect(0, 0, W, H); x.fillStyle = `hsl(${g.hu} 60% 45%)`; x.fillRect(0, 0, W, 5); x.textBaseline = "alphabetic";
+  const fam = font(g), ft = fitTitle(x, g.n, fam, W - P * 2, cart ? 1 : 2, cart ? 20 : 28, 12); let y = P;
+  x.fillStyle = "#141518"; x.font = `${fam.w} ${ft.s}px ${fam.f}`; ft.lines.forEach(l => { y += ft.s; x.fillText(l, P, y); y += ft.s * .12 });
+  x.fillStyle = "#6a6e76"; x.font = `400 ${cart ? 10 : 12}px ${UI}`; y += cart ? 14 : 20; x.fillText([g.dev, g.y].filter(Boolean).join(" · "), P, y);
+  const fs = cart ? 11 : 14, lh = fs * 1.55; x.fillStyle = "#2b2d32"; x.font = `400 ${fs}px ${UI}`; y += lh + 2;
+  wrapChars(x, g.desc, W - P * 2).slice(0, cart ? 3 : 6).forEach(l => { x.fillText(l, P, y); y += lh });
+  if (!cart) {
+    y += 14; const t = tier(g); x.fillStyle = t[1] === "good" ? "#1d7a4a" : t[1] === "mid" ? "#8a6200" : "#a8261b"; x.font = `600 15px ${UI}`;
+    x.fillText(g.r === null ? t[0] : `${t[0]} · ${g.r}%`, P, y); x.fillStyle = "#141518"; x.font = `600 22px ${UI}`; x.fillText(priceTxt(g), P, y + 34);
+  }
+  x.fillStyle = "#9a9da3"; x.font = `400 ${cart ? 9 : 10}px ${UI}`; x.fillText("数据来自 Steam · 本站与 Valve 无关", P, H - P * .7);
+  const qs = cart ? 76 : 104, qy = H - (cart ? P * .5 : P) - qs;
+  if (drawQR(x, storeUrl(g), W - P - qs, qy, qs, K)) { x.fillStyle = "#6a6e76"; x.font = `400 ${cart ? 9 : 11}px ${UI}`; x.fillText("扫码打开 Steam 商店页", P, H - P * .7 - (cart ? 13 : 16)) }
+  return c;
+}
+export function plainBack(kind: "cart" | "case") {
+  const cart = kind === "cart", W = cart ? 300 : 320, H = cart ? 204 : 445, c = cvs(W, H), x = ctx(c);
+  x.fillStyle = cart ? "#e6e5e0" : "#17191d"; x.fillRect(0, 0, W, H);
+  x.fillStyle = cart ? "rgba(0,0,0,.1)" : "rgba(255,255,255,.07)";
+  for (let i = 0; i < 5; i++) x.fillRect(18, 22 + i * (cart ? 22 : 40), W * (.4 + ((i * 37) % 50) / 100), cart ? 7 : 10);
+  return c;
+}
+export function gripArt(light: boolean) {
+  const W = 256, H = 64, c = cvs(W, H), x = ctx(c), dk = light ? "rgba(0,0,0,.2)" : "rgba(0,0,0,.5)", hl = light ? "rgba(255,255,255,.55)" : "rgba(255,255,255,.1)";
+  for (let i = 0; i < 5; i++) { const y = 8 + i * 10; x.fillStyle = dk; x.fillRect(16, y, W - 62, 4); x.fillStyle = hl; x.fillRect(16, y + 4, W - 62, 1.5) }
+  x.fillStyle = light ? "rgba(0,0,0,.28)" : "rgba(255,255,255,.22)"; x.beginPath(); x.moveTo(W - 30, 20); x.lineTo(W - 17, 32); x.lineTo(W - 30, 44); x.closePath(); x.fill(); return c;
+}
+export function rainbowArt() {
+  const S = 512, C = S / 2, c = cvs(S, S), x = ctx(c); x.fillStyle = "#c4c8ce"; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 360; i += 1.5) { const a = i * Math.PI / 180; x.fillStyle = `hsla(${(i * 2) % 360},80%,66%,.5)`; x.beginPath(); x.moveTo(C, C); x.arc(C, C, C, a, a + .032); x.closePath(); x.fill() }
+  const rg = x.createRadialGradient(C, C, 0, C, C, C); rg.addColorStop(0, "rgba(205,209,214,1)"); rg.addColorStop(.35, "rgba(205,209,214,1)"); rg.addColorStop(.37, "rgba(205,209,214,.12)"); rg.addColorStop(.97, "rgba(205,209,214,0)"); rg.addColorStop(.99, "rgba(228,231,235,.9)");
+  x.fillStyle = rg; x.fillRect(0, 0, S, S); x.strokeStyle = "rgba(255,255,255,.06)"; x.lineWidth = 1;
+  for (let r = C * .38; r < C * .97; r += 3) { x.beginPath(); x.arc(C, C, r, 0, 7); x.stroke() }
+  return c;
+}
+export function silverArt() {
+  const S = 256, C = S / 2, c = cvs(S, S), x = ctx(c), g = x.createRadialGradient(C, C, 0, C, C, C);
+  g.addColorStop(0, "#aab0b8"); g.addColorStop(.4, "#dfe2e6"); g.addColorStop(1, "#c7ccd2"); x.fillStyle = g; x.fillRect(0, 0, S, S); return c;
+}
+export function trayArt() {
+  const W = 256, H = 356, c = cvs(W, H), x = ctx(c); x.fillStyle = "#111216"; x.fillRect(0, 0, W, H); const cx = W / 2, cy = H / 2 - H * .066;
+  x.strokeStyle = "rgba(255,255,255,.07)"; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, 124, 0, 7); x.stroke();
+  x.fillStyle = "#1c1e23"; x.beginPath(); x.arc(cx, cy, 30, 0, 7); x.fill(); x.fillStyle = "#26282e"; x.beginPath(); x.arc(cx, cy, 14, 0, 7); x.fill();
+  x.fillStyle = "rgba(255,255,255,.05)"; x.fillRect(W - 26, 18, 10, 40); x.fillRect(W - 26, H - 58, 10, 40); return c;
+}
+export function manualArt() {
+  const W = 320, H = 445, c = cvs(W, H), x = ctx(c); x.fillStyle = "#e9e6de"; x.fillRect(0, 0, W, H);
+  x.fillStyle = "#26282d"; x.font = `600 18px ${UI}`; x.fillText("操作说明", 26, 48);
+  x.fillStyle = "rgba(0,0,0,.1)"; for (let i = 0; i < 12; i++) x.fillRect(26, 80 + i * 24, (W - 52) * (.55 + ((i * 41) % 45) / 100), 8); return c;
+}
+export function shadowArt() {
+  const S = 128, C = S / 2, c = cvs(S, S), x = ctx(c), g = x.createRadialGradient(C, C, 0, C, C, C);
+  g.addColorStop(0, "rgba(0,0,0,.9)"); g.addColorStop(.45, "rgba(0,0,0,.45)"); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(0, 0, S, S); return c;
+}
+export function floorArt() {
+  const S = 512, C = S / 2, c = cvs(S, S), x = ctx(c), g = x.createRadialGradient(C, C, 0, C, C, C);
+  g.addColorStop(0, "rgba(20,22,28,.72)"); g.addColorStop(.2, "rgba(18,20,26,.82)"); g.addColorStop(.5, "rgba(17,19,25,.55)"); g.addColorStop(1, "rgba(17,19,25,0)");
+  x.fillStyle = g; x.fillRect(0, 0, S, S); return c;
+}

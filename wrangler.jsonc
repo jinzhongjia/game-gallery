@@ -5,9 +5,12 @@
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
 
+  // 部署前先用 Vite 把 web/ 里的 Solid + three.js 前端打包到 dist/
+  "build": { "command": "npm run build" },
+
   // 前端静态页面。/api、/auth、/img、/debug 先进 Worker，其余直接走静态资源（免费、不计请求数）
   "assets": {
-    "directory": "./public",
+    "directory": "./dist",
     "binding": "ASSETS",
     "run_worker_first": ["/api/*", "/auth/*", "/img", "/debug/*"]
   },

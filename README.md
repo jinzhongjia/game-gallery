@@ -12,7 +12,10 @@ src/db.ts         D1 读写
 src/fill.ts       后台补价格、评测、详情（走队列）
 src/ratelimit.ts  全站共用的令牌桶（Durable Object），控制打 Steam 商店的速率
 migrations/       D1 表结构
-public/           前端：index.html + app.js（three.js 画 3D）
+web/              前端：Solid + three.js，Vite 打包到 dist/
+  src/gallery/    3D 场景（scene.ts）和贴图绘制（art.ts）
+  src/components/ 界面组件：登录页、顶栏、陈列台、说明栏、详情页、分享图
+  src/store.ts    界面状态（Solid 信号）
 test/             单元测试和接口测试（Node 里用 SQLite 模拟 D1，Steam 全部是假的）
 demo/             之前用示例数据做的演示页
 ```
@@ -23,7 +26,8 @@ demo/             之前用示例数据做的演示页
 npm install
 printf 'STEAM_API_KEY=你的key\n' > .dev.vars
 npm run db:migrate:local
-npm run dev          # 打开 http://localhost:8787
+npm run dev          # 先打包前端再起 Worker，打开 http://localhost:8787
+npm run dev:web      # 可选：另开一个终端，改前端时热更新，打开 Vite 给的地址
 npm run typecheck && npm test
 ```
 
@@ -39,7 +43,7 @@ npm run typecheck && npm test
 6. 设置机密：
    - `npx wrangler secret put STEAM_API_KEY`
    - 可选：`npx wrangler secret put DEBUG_TOKEN`（随便一串长随机字符，设了才开放测限流接口）
-7. 发布：`npm run deploy`。默认地址是 `https://game-gallery.<你的子域>.workers.dev`，也可以在 Cloudflare 后台给 Worker 绑自己的域名。
+7. 发布：`npm run deploy`（会先自动打包前端）。默认地址是 `https://game-gallery.<你的子域>.workers.dev`，也可以在 Cloudflare 后台给 Worker 绑自己的域名。
 
 ### 上线后先测一下 Steam 商店的限流
 
@@ -78,6 +82,6 @@ curl -H "Authorization: Bearer <DEBUG_TOKEN>" \
 - **大库第一次补数据很慢**：每款游戏要 2 次请求，按 1.5 秒一次算，1000 款要 50 分钟左右。前端会边补边显示，没补到的先用生成的封面和“读取中”。玩得多的先补。
 - **免费版每次调用只有 10 毫秒 CPU**：几千款游戏的库在 `/api/library` 里解析和拼数据可能超时。遇到了再考虑分页或者换付费版（5 美元一个月，CPU 30 秒）。
 - **免费版额度**：队列每天 1 万次操作（每条消息约 3 次，每条 12 款游戏），D1 每天 10 万行写入。用户多了要盯一下。
-- **中国大陆的访客**：前端从 cdnjs 加载 three.js，从 Google Fonts 加载字体。只有访客在中国大陆时才受影响：Google Fonts 打不开，页面退回系统字体，3D 封面上的字会变普通。要照顾这部分访客，就把 three.js 和字体放进 `public/` 自己托管。
+- **中国大陆的访客**：three.js 已经打包进站里，不受影响；字体仍从 Google Fonts 加载。访客在中国大陆时 Google Fonts 打不开，页面退回系统字体，3D 封面上的字会变普通。要照顾这部分访客，就把字体文件放进 `web/public/` 自己托管。
 - **价格只有一个地区**：`DEFAULT_CC` 默认 `cn`。按用户所在地区显示价格要多存几份价格，额度会跟着翻倍。
 - **没做的**：分享链接（别人打开能看到同一个陈列）和把分享图存进 R2；现在分享图只在浏览器里生成、长按保存。
