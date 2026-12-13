@@ -13,7 +13,7 @@ function fields(a){const pr=a.price,rv=a.reviews,pt=a.playtime;
     r:rv&&rv.total?Math.round(rv.positive/rv.total*100):null,rd:rv?rv.score_desc:null,rs:rv?rv.score:null,rev:rv?rv.total:0,
     m:a.metacritic,y:a.release_year,g:a.genres?a.genres.split("、")[0]:"",gs:a.genres||"",dev:a.developers||"",pub:a.publishers||"",desc:a.short_desc||"",
     cover:a.cover,header:a.header,loaded:a.loaded,delisted:a.delisted}}
-function mkGame(a){const k=hash(a.name+"#"+a.appid);return Object.assign({k,hu:k%360,pat:k%6,f:(k>>>4)%4,shell:SHELLS[(k>>>2)%5],ach:null,im:null,imP:false,imgState:0},fields(a))}
+function mkGame(a){const k=hash(a.name+"#"+a.appid);return Object.assign({k,hu:k%360,pat:k%6,f:(k>>>4)%4,shell:SHELLS[(k>>>2)%5],ach:null,imC:null,imH:null,glow:undefined,imgState:0},fields(a))}
 
 /* ---------- 小工具 ---------- */
 const $=id=>document.getElementById(id);
@@ -45,11 +45,16 @@ function fitTitle(x,text,fam,maxW,maxLines,start,min){
   x.font=`${fam.w} ${min}px ${fam.f}`;return{s:min,lines:wrapChars(x,text,maxW).slice(0,maxLines)}}
 /* 每款游戏一张抽象海报：六种构图，颜色从名字算出来 */
 function drawImg(x,img,X,Y,W,H){const s=Math.max(W/img.naturalWidth,H/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;x.drawImage(img,X+(W-w)/2,Y+(H-h)/2,w,h)}
-function art(x,g,W,H){
-  /* 有竖版封面就直接用；只有横版头图时，抽象底图上放一条头图 */
-  if(g.im&&g.imP){drawImg(x,g.im,0,0,W,H);return}
-  artBase(x,g,W,H);
-  if(g.im){const iw=W*.9,ih=iw*g.im.naturalHeight/g.im.naturalWidth,iy=H*(W>H?.12:.17);x.save();x.shadowColor="rgba(0,0,0,.5)";x.shadowBlur=W*.04;rr(x,(W-iw)/2,iy,iw,ih,W*.02);x.clip();drawImg(x,g.im,(W-iw)/2,iy,iw,ih);x.restore()}}
+/* 先把图缩成很小再拉大，等于一层模糊，各浏览器都支持 */
+function blurFill(x,img,X,Y,W,H){const t=cvs(24,24),tx=t.getContext("2d");drawImg(tx,img,0,0,24,24);x.save();x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(t,X-W*.1,Y-H*.1,W*1.2,H*1.2);x.fillStyle="rgba(0,0,0,.35)";x.fillRect(X,Y,W,H);x.restore()}
+function drawFit(x,img,X,Y,W,H){const s=Math.min(W/img.naturalWidth,H/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;x.drawImage(img,X+(W-w)/2,Y+(H-h)/2,w,h)}
+/* 封面怎么画：竖的地方（光盘盒、光盘）用竖版封面铺满；横的地方（卡带标签）用带游戏名的横版头图，完整放进去，上下空白用它自己的模糊底补上 */
+function pickImg(g,W,H){if(H>=W*.95&&g.imC)return["fill",g.imC];if(g.imH)return["fit",g.imH];if(g.imC)return["fit",g.imC];return null}
+function hasArt(g,W,H){return !!pickImg(g,W,H)}
+function art(x,g,W,H){const p=pickImg(g,W,H);
+  if(!p){artBase(x,g,W,H);return}
+  if(p[0]==="fill"){drawImg(x,p[1],0,0,W,H);return}
+  blurFill(x,p[1],0,0,W,H);x.save();x.shadowColor="rgba(0,0,0,.45)";x.shadowBlur=W*.05;drawFit(x,p[1],0,0,W,H);x.restore()}
 function artBase(x,g,W,H){const r=rng(g.k*7+3),h=g.hu,m=Math.min(W,H);
   const c1=`hsl(${h} 40% 13%)`,c2=`hsl(${(h+28)%360} 46% 23%)`,A=`hsl(${h} 76% 60%)`,B=`hsl(${(h+150)%360} 58% 64%)`,L=`hsl(${h} 40% 92%)`;
   let gr=x.createLinearGradient(0,0,W*.4,H);gr.addColorStop(0,c2);gr.addColorStop(1,c1);x.fillStyle=gr;x.fillRect(0,0,W,H);
@@ -67,7 +72,7 @@ function artBase(x,g,W,H){const r=rng(g.k*7+3),h=g.hu,m=Math.min(W,H);
   x.restore();
   gr=x.createLinearGradient(0,H*.42,0,H);gr.addColorStop(0,"rgba(0,0,0,0)");gr.addColorStop(1,"rgba(0,0,0,.66)");x.fillStyle=gr;x.fillRect(0,H*.42,W,H*.58);
   for(let i=0,n=W*H/240;i<n;i++){x.fillStyle=r()<.5?"rgba(255,255,255,.035)":"rgba(0,0,0,.05)";x.fillRect(r()*W,r()*H,1.3,1.3)}}
-function coverText(x,g,W,H,P){if(g.im&&g.imP)return;const s=W/320,fam=FONTS[g.f];x.save();x.textBaseline="alphabetic";x.textAlign="left";
+function coverText(x,g,W,H,P){if(hasArt(g,W,H))return;const s=W/320,fam=FONTS[g.f];x.save();x.textBaseline="alphabetic";x.textAlign="left";
   x.fillStyle="rgba(255,255,255,.78)";x.font=`500 ${Math.round(12*s)}px ${UI}`;x.fillText(metaLine(g),P,P+11*s);
   x.fillStyle="rgba(255,255,255,.62)";x.font=`400 ${Math.round(11*s)}px ${UI}`;x.fillText(g.dev.length>30?g.dev.slice(0,29)+"…":g.dev,P,H-P);
   const ft=fitTitle(x,g.n,fam,W-P*2,3,Math.round(40*s),Math.round(15*s)),lh=ft.s*1.05,base=H-P-20*s;
@@ -81,7 +86,7 @@ function discFace(g){const S=384,C=S/2,c=cvs(S,S),x=c.getContext("2d"),hr=C*.36;
   x.fillStyle="rgba(0,0,0,.28)";x.beginPath();x.arc(C,C,hr+7,0,7);x.fill();
   const hg=x.createRadialGradient(C,C,C*.13,C,C,hr);hg.addColorStop(0,"#9ba2ab");hg.addColorStop(.55,"#dadde2");hg.addColorStop(1,"#c2c7ce");x.fillStyle=hg;x.beginPath();x.arc(C,C,hr,0,7);x.fill();
   x.strokeStyle="rgba(0,0,0,.16)";x.lineWidth=1.5;x.beginPath();x.arc(C,C,C*.22,0,7);x.stroke();
-  if(!(g.im&&g.imP)){const fam=FONTS[g.f],ft=fitTitle(x,g.n,fam,S*.6,2,30,13);x.textAlign="center";x.textBaseline="alphabetic";x.fillStyle="#fff";x.font=`${fam.w} ${ft.s}px ${fam.f}`;
+  if(!hasArt(g,S,S)){const fam=FONTS[g.f],ft=fitTitle(x,g.n,fam,S*.6,2,30,13);x.textAlign="center";x.textBaseline="alphabetic";x.fillStyle="#fff";x.font=`${fam.w} ${ft.s}px ${fam.f}`;
   x.shadowColor="rgba(0,0,0,.5)";x.shadowBlur=8;ft.lines.forEach((l,i)=>x.fillText(l,C,C+hr+ft.s*1.3+i*ft.s*1.08));x.shadowBlur=0;
   x.font=`500 12px ${UI}`;x.fillStyle="rgba(255,255,255,.75)";x.fillText(metaLine(g),C,C-hr-16)}
   x.strokeStyle="rgba(255,255,255,.22)";x.lineWidth=3;x.beginPath();x.arc(C,C,C-2,0,7);x.stroke();x.restore();return c}
@@ -116,7 +121,7 @@ function manualArt(){const W=320,H=445,c=cvs(W,H),x=c.getContext("2d");x.fillSty
   x.fillStyle="rgba(0,0,0,.1)";for(let i=0;i<12;i++)x.fillRect(26,80+i*24,(W-52)*(.55+((i*41)%45)/100),8);return c}
 function shadowArt(){const S=128,C=S/2,c=cvs(S,S),x=c.getContext("2d"),g=x.createRadialGradient(C,C,0,C,C,C);g.addColorStop(0,"rgba(0,0,0,.9)");g.addColorStop(.45,"rgba(0,0,0,.45)");g.addColorStop(1,"rgba(0,0,0,0)");x.fillStyle=g;x.fillRect(0,0,S,S);return c}
 function floorArt(){const S=512,C=S/2,c=cvs(S,S),x=c.getContext("2d"),g=x.createRadialGradient(C,C,0,C,C,C);
-  g.addColorStop(0,"rgba(36,38,44,.8)");g.addColorStop(.16,"rgba(23,24,29,.87)");g.addColorStop(.42,"rgba(12,13,16,1)");g.addColorStop(1,"rgba(12,13,16,1)");x.fillStyle=g;x.fillRect(0,0,S,S);return c}
+  g.addColorStop(0,"rgba(20,22,28,.72)");g.addColorStop(.2,"rgba(18,20,26,.82)");g.addColorStop(.5,"rgba(17,19,25,.55)");g.addColorStop(1,"rgba(17,19,25,0)");x.fillStyle=g;x.fillRect(0,0,S,S);return c}
 const thumbs={};
 function thumb(g){return thumbs[g.i]||(thumbs[g.i]=(()=>{const c=cvs(160,222);c.getContext("2d").drawImage(caseCover(g),0,0,160,222);return c.toDataURL("image/png")})())}
 
@@ -150,15 +155,15 @@ function makeEnv(){const pm=new T.PMREMGenerator(renderer),sc=new T.Scene();
   const rt=pm.fromScene(sc,.035);pm.dispose();return rt.texture}
 
 function initGL(){if(!window.THREE)return false;T=THREE;
-  try{renderer=new T.WebGLRenderer({canvas:$("gl"),antialias:true,preserveDrawingBuffer:true,powerPreference:"high-performance"})}catch(e){return false}
+  try{renderer=new T.WebGLRenderer({canvas:$("gl"),antialias:true,alpha:true,preserveDrawingBuffer:true,powerPreference:"high-performance"})}catch(e){return false}
   if(!renderer||!renderer.getContext||!renderer.getContext())return false;
-  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.setClearColor(0x0c0d10,1);
-  scene=new T.Scene();scene.fog=new T.Fog(0x0c0d10,8,20);camera=new T.PerspectiveCamera(30,1,.1,80);
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.setClearColor(0x000000,0);
+  scene=new T.Scene();scene.fog=new T.Fog(0x171a21,8,20);camera=new T.PerspectiveCamera(30,1,.1,80);
   AX.x=new T.Vector3(1,0,0);AX.y=new T.Vector3(0,1,0);AX.z=new T.Vector3(0,0,1);
   Object.assign(V1,{v:new T.Vector3()});Object.assign(V2,{v:new T.Vector3()});Q1.q=new T.Quaternion();Q2.q=new T.Quaternion();RM.m=new T.Matrix4().makeScale(1,-1,1);
   P.p=new T.Vector3();P.q=new T.Quaternion();cg.p=new T.Vector3();cg.l=new T.Vector3();camP=new T.Vector3(0,1,6);camL=new T.Vector3(0,.5,0);
   let env=null;try{env=makeEnv();scene.environment=env}catch(e){env=null}
-  scene.add(new T.HemisphereLight(0xc8d2e0,0x0c0d10,env?.3:.9));
+  scene.add(new T.HemisphereLight(0xc8d2e0,0x1a1d24,env?.3:.9));
   const key=new T.DirectionalLight(0xffffff,1);key.position.set(2.5,6,4);scene.add(key);
   const rim=new T.DirectionalLight(0x9fb4ff,.45);rim.position.set(-4,3,-5);scene.add(rim);
   floor=new T.Mesh(new T.PlaneGeometry(36,36),new T.MeshBasicMaterial({map:tex(floorArt()),transparent:true,toneMapped:false}));floor.rotation.x=-Math.PI/2;scene.add(floor);
@@ -227,10 +232,20 @@ let sweepT=0;
 function sweep(now){if(now-sweepT<2000)return;sweepT=now;const n=S.F.length;
   for(const it of items){if(it.vis||!Object.keys(it.body).length)continue;const j=S.fi[it.g.i];
     let d=j===undefined?1e9:j-S.pos;if(S.lay==="ring"&&j!==undefined)d-=n*Math.round(d/n);if(Math.abs(d)>30)release(it.g)}}
-function loadImg(g){if(g.imgState)return;g.imgState=1;const urls=[g.cover,g.header].filter(Boolean);
-  const next=()=>{const u=urls.shift();if(!u){g.imgState=2;return}const im=new Image();im.decoding="async";
-    im.onload=()=>{if(im.naturalWidth<16){next();return}g.im=im;g.imP=im.naturalHeight>im.naturalWidth*1.2;g.imgState=2;invalidate(g)};im.onerror=next;im.src=u};next()}
-
+function loadImg(g){if(g.imgState)return;g.imgState=1;let left=0;
+  const one=(u,ok,set)=>{if(!u)return;left++;const im=new Image();im.decoding="async";
+    im.onload=()=>{if(im.naturalWidth>=16&&ok(im)){set(im);invalidate(g);if(g===curGame())setGlow(g)}if(!--left)g.imgState=2};
+    im.onerror=()=>{if(!--left)g.imgState=2};im.src=u};
+  one(g.cover,im=>im.naturalHeight>im.naturalWidth*1.2,im=>g.imC=im);
+  one(g.header,im=>im.naturalWidth>=im.naturalHeight,im=>g.imH=im);
+  if(!left)g.imgState=2}
+/* 背景跟着当前这款游戏的封面换颜色 */
+function curGame(){return S.F.length?G[S.F[S.cur]]:null}
+function glowOf(g){if(g.glow!==undefined)return g.glow;const im=g.imC||g.imH;if(!im)return null;
+  try{const c=cvs(16,16),x=c.getContext("2d");x.drawImage(im,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,gg=0,b=0,w=0;
+    for(let i=0;i<d.length;i+=4){const R=d[i],Gc=d[i+1],B=d[i+2],mx=Math.max(R,Gc,B),mn=Math.min(R,Gc,B),sat=mx?(mx-mn)/mx:0,k=.15+sat*sat*(mx/255);r+=R*k;gg+=Gc*k;b+=B*k;w+=k}
+    const f=v=>Math.round(v/w);g.glow=`rgb(${f(r)} ${f(gg)} ${f(b)})`}catch(e){g.glow=null}return g.glow}
+function setGlow(g){const c=g&&glowOf(g);document.documentElement.style.setProperty("--glow",c||"#3b4252")}
 function resize(){const st=$("stage");SW=st.clientWidth||390;SH=st.clientHeight||480;if(!renderer)return;renderer.setSize(SW,SH,false);camera.aspect=SW/SH;camera.updateProjectionMatrix()}
 function fitD(wn,hn){return Math.max(hn/(2*TAN),wn/(2*TAN*camera.aspect))}
 function ringSlots(n){return Math.max(1,Math.min(n,14))}
@@ -324,10 +339,10 @@ function updateCap(){const n=S.F.length;$("empty").hidden=n>0||!S.gl;$("empty").
   $("cMeta").textContent=[g.g,g.y,g.h===null?"":!g.h?"还没玩过":g.last===null?"":"最近游玩 "+ago(g.last)].filter(Boolean).join(" · ");
   $("cHours").textContent=hoursTxt(g);
   $("cPrice").innerHTML=esc(priceTxt(g))+(g.d?`<small>-${g.d}%</small>`:"");
-  $("cRev").textContent=g.r===null?"—":g.r+"%";$("cRev").className=t[1];$("cRev").title=t[0]}
+  $("cRev").textContent=g.r===null?"—":g.r+"%";$("cRev").className=t[1];$("cRev").title=t[0];setGlow(g)}
 function renderGrid(){$("gridv").innerHTML=S.F.length?S.F.map(gi=>{const g=G[gi];return`<button data-gi="${gi}"><img alt="" loading="lazy" src="${esc(g.cover||thumb(g))}"><span>${esc(g.n)}</span></button>`}).join(""):'<p class="nogl">这个筛选下没有游戏</p>'}
 let lastFocus=null,detailGi=-1;
-function heroSrc(g){return g.im&&g.imP?g.im.src:caseCover(g).toDataURL("image/png")}
+function heroSrc(g){return g.imC?g.imC.src:caseCover(g).toDataURL("image/png")}
 function openDetail(gi){const g=G[gi],t=tier(g);lastFocus=document.activeElement;detailGi=gi;loadImg(g);
   $("dImg").src=heroSrc(g);$("dImg").alt=g.n+" 的封面";
   $("dEyebrow").textContent=[g.gs.replace(/、/g," / "),g.y?g.y+" 年":""].filter(Boolean).join(" · ");$("dName").textContent=g.n;
@@ -352,13 +367,13 @@ function closeDetail(){const p=$("detail");if(!p.classList.contains("on"))return
 
 /* ---------- 分享图 ---------- */
 function drawShare(){const W=1080,H=1350,cv=cvs(W,H),x=cv.getContext("2d");
-  const bg=x.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#0c0d10");bg.addColorStop(1,"#17181c");x.fillStyle=bg;x.fillRect(0,0,W,H);
+  const bg=x.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#1b1f27");bg.addColorStop(1,"#111318");x.fillStyle=bg;x.fillRect(0,0,W,H);
   const P=72,f=(w,s)=>`${w} ${s}px ${UI}`;x.textBaseline="alphabetic";
   x.fillStyle="#f2f2f3";x.font=f(600,58);x.fillText(((ME&&ME.persona)||"我")+" 的收藏",P,P+56);
   const played=G.filter(g=>g.h>0).length,tot=Math.round(G.reduce((s,g)=>s+(g.h||0),0)),val=G.reduce((s,g)=>s+(g.p||0),0),cur=(G.find(g=>g.pc)||{}).pc;
   const parts=[G.length+" 款游戏","玩过 "+played+" 款"];if($("oH").checked&&tot)parts.push("共 "+tot.toLocaleString("zh-CN")+" 小时");
   x.font=f(400,30);x.fillStyle="#8e929b";x.fillText(parts.join("  ·  "),P,P+110);
-  const bx=P,by=P+150,bw=W-P*2,bh=690;x.save();rr(x,bx,by,bw,bh,28);x.clip();x.fillStyle="#0c0d10";x.fillRect(bx,by,bw,bh);
+  const bx=P,by=P+150,bw=W-P*2,bh=690;x.save();rr(x,bx,by,bw,bh,28);x.clip();x.fillStyle="#14171d";x.fillRect(bx,by,bw,bh);
   const glc=$("gl");let used=false;
   if(S.gl&&glc.width>0){try{const sw=glc.width,sh=glc.height,sc=Math.max(bw/sw,bh/sh),dw=sw*sc,dh=sh*sc;x.drawImage(glc,bx+(bw-dw)/2,by+(bh-dh)/2,dw,dh);used=true}catch(e){used=false}}
   if(!used){const pk=G.slice(0,8),cw=(bw-5*24)/4,ch=cw*445/320;pk.forEach((g,k)=>{x.drawImage(caseCover(g),bx+24+(k%4)*(cw+24),by+48+Math.floor(k/4)*(ch+36),cw,ch)})}

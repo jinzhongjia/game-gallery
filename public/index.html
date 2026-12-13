@@ -8,10 +8,16 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Cinzel:wght@700&family=DM+Serif+Display&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#0c0d10;--ink:#f2f2f3;--mute:#8e929b;--faint:#5f636c;--line:rgba(255,255,255,.09);--glass:rgba(26,27,32,.7);
+@property --glow{syntax:"<color>";inherits:true;initial-value:#3b4252}
+:root{color-scheme:dark;--bg:#14161c;--glow:#3b4252;transition:--glow 1.2s ease;--ink:#f2f2f3;--mute:#8e929b;--faint:#5f636c;--line:rgba(255,255,255,.09);--glass:rgba(26,27,32,.7);
 --good:#7ad7a2;--mid:#e8c46e;--bad:#ff8a7a;--sale:#ff8a7a;--ui:Inter,"Noto Sans SC",system-ui,-apple-system,sans-serif}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--ui);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+html{background:#111318}
+body{min-height:100vh;background:
+ radial-gradient(64vw 56vh at 50% 36%,color-mix(in srgb,var(--glow) 34%,transparent),transparent 72%),
+ radial-gradient(90vw 50vh at 50% 108%,rgba(255,255,255,.035),transparent 70%),
+ linear-gradient(180deg,#1c2028 0%,#15171d 52%,#0f1115 100%);background-attachment:fixed}
+html,body{margin:0;color:var(--ink);font:15px/1.55 var(--ui);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 button,select{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer}
 :focus-visible{outline:2px solid rgba(255,255,255,.65);outline-offset:2px}
@@ -37,8 +43,8 @@ button{background:none;border:0;padding:0;cursor:pointer}
 .seg button{padding:6px 17px;border-radius:999px;font-size:13px;color:var(--mute);transition:background .25s,color .25s}
 .seg button[aria-pressed=true]{background:var(--ink);color:#0c0d10;font-weight:500}
 
-.stage{position:relative;height:clamp(360px,60vh,580px);margin-top:4px;outline:none}
-#gl{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.stage{position:relative;height:clamp(360px,60vh,580px);margin-top:4px;outline:none;width:100vw;margin-left:calc(50% - 50vw)}
+#gl{display:block;width:100%;height:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);touch-action:pan-y;cursor:grab}
 #gl.grab{cursor:grabbing}
 .stage.insp #gl{touch-action:none}
 .hint{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:12px;color:var(--mute);white-space:nowrap;transition:opacity .6s;pointer-events:none}
@@ -52,12 +58,12 @@ button{background:none;border:0;padding:0;cursor:pointer}
 .ibar button.pri{background:var(--ink);color:#0c0d10;font-weight:500}
 .nav{position:absolute;top:42%;width:40px;height:40px;border-radius:50%;display:none;place-items:center;background:var(--glass);box-shadow:inset 0 0 0 1px var(--line);opacity:0;transition:opacity .25s}
 .nav svg{width:16px;height:16px}
-.nav.prev{left:18px}.nav.next{right:18px}
+.nav.prev{left:max(18px,calc(50vw - 472px))}.nav.next{right:max(18px,calc(50vw - 472px))}
 @media (hover:hover) and (min-width:700px){.nav{display:grid}.stage:hover .nav,.nav:focus-visible{opacity:1}}
 .stage.insp .nav{display:none}
 .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
 .nogl{margin:16px 20px 0;font-size:13px;color:var(--mute);text-align:center}
-.gridv{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:16px;padding:18px 20px}
+.gridv{max-width:980px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:16px;padding:18px 20px}
 .gridv button{text-align:left}
 .gridv img{width:100%;aspect-ratio:320/445;border-radius:6px;display:block;box-shadow:0 0 0 1px var(--line)}
 .gridv span{display:block;font-size:12px;margin-top:7px;color:var(--mute);line-height:1.35}
@@ -77,10 +83,10 @@ button{background:none;border:0;padding:0;cursor:pointer}
 .more:hover{background:rgba(255,255,255,.06)}
 .foot{max-width:520px;margin:30px auto 0;padding:0 24px;text-align:center;font-size:11px;line-height:1.65;color:var(--faint)}
 
-.page{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;transform:translateY(100%);visibility:hidden;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
+.page{position:fixed;inset:0;z-index:30;background:radial-gradient(80vw 50vh at 50% 0%,color-mix(in srgb,var(--glow) 26%,transparent),transparent 70%),linear-gradient(180deg,#1b1e26,#121419 60%);overflow-y:auto;transform:translateY(100%);visibility:hidden;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
 .page.on{transform:none;visibility:visible;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s 0s}
 .dw{max-width:620px;margin:0 auto;padding:0 22px 48px}
-.dtop{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:54px;background:linear-gradient(var(--bg) 72%,rgba(12,13,16,0))}
+.dtop{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:54px;background:linear-gradient(rgba(27,30,38,.92) 72%,rgba(27,30,38,0));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .back{font-size:14px;color:var(--mute);padding:8px 0}
 .hero{display:flex;gap:18px;align-items:flex-end;padding:6px 0 26px}
 .hero img{flex:none;width:118px;aspect-ratio:320/445;border-radius:8px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px var(--line)}
