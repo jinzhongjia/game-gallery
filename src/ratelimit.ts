@@ -2,7 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { nextSlot, type SlotState } from "./slots";
 
 /**
- * 全站唯一的令牌桶（用固定名字取同一个实例）。
+ * 全站令牌桶，按名字各取一个实例：steam-store 管商店接口（按出口 IP 限流，很严），
+ * steam-webapi 管带 key 的 Web API（按 key 计额度，宽松）。两边互不拖累。
  * 所有对 Steam 商店的请求先 reserve() 一个时间槽，返回要等多少毫秒。
  * 遇到 429/403 时 penalize() 把后面的槽整体往后推。
  */
@@ -36,6 +37,8 @@ export class SteamRateLimiter extends DurableObject {
   }
 }
 
-export function limiter(env: { RATE_LIMITER: DurableObjectNamespace<SteamRateLimiter> }) {
-  return env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName("steam-store"));
+export type LimiterName = "steam-store" | "steam-webapi";
+
+export function limiter(env: { RATE_LIMITER: DurableObjectNamespace<SteamRateLimiter> }, name: LimiterName = "steam-store") {
+  return env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(name));
 }

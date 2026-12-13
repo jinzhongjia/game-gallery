@@ -2,9 +2,9 @@
 export interface ApiPrice { currency: string; initial: number; final: number; discount: number; formatted: string }
 export interface ApiReviews { score: number; score_desc: string; positive: number; negative: number; total: number }
 export interface ApiGame {
-  appid: number; name: string; playtime: number | null; playtime_2weeks?: number; last_played?: number | null;
+  appid: number; name: string; playtime: number | null; playtime_2weeks?: number; last_played_at?: number | null;
   cover?: string | null; header?: string | null; hero?: string | null; logo?: string | null; loaded: boolean; delisted?: boolean; is_free?: boolean | null;
-  price?: ApiPrice | null; metacritic?: number | null; reviews?: ApiReviews | null; developers?: string | null;
+  price?: ApiPrice | null; metacritic?: number | null; metacritic_pending?: boolean; reviews?: ApiReviews | null; developers?: string | null;
   publishers?: string | null; genres?: string | null; release_year?: number | null; short_desc?: string | null;
 }
 export interface Library { synced: boolean; visible?: boolean; cc?: string; pending?: number; games: ApiGame[] }
@@ -16,7 +16,7 @@ export interface Game {
   n: string; id: number; h: number | null; two: number; last: number | null;
   p: number | null; o: number | null; d: number; pf: string | null; pc: string | null;
   r: number | null; rd: string | null; rs: number | null; rev: number;
-  m: number | null; y: number | null; g: string; gs: string; dev: string; pub: string; desc: string;
+  m: number | null; mp: boolean; y: number | null; g: string; gs: string; dev: string; pub: string; desc: string;
   cover: string | null; header: string | null; hero: string | null; logo: string | null; loaded: boolean; delisted: boolean;
   ach: Achievements | null; imC: HTMLImageElement | null; imH: HTMLImageElement | null; glow: string | null | undefined; imgState: number;
   /* 光盘印刷面：宣传大图、logo 和 logo 去掉透明边后的范围 */
@@ -31,10 +31,10 @@ export function fields(a: ApiGame) {
   const pr = a.price, rv = a.reviews, pt = a.playtime;
   return {
     n: a.name, id: a.appid, h: pt === null ? null : Math.round(pt / 6) / 10, two: Math.round((a.playtime_2weeks || 0) / 6) / 10,
-    last: a.last_played ? Math.max(0, Math.floor((Date.now() / 1000 - a.last_played) / DAY_S)) : null,
+    last: a.last_played_at ? Math.max(0, Math.floor((Date.now() - a.last_played_at) / 1000 / DAY_S)) : null,
     p: pr ? pr.final / 100 : a.is_free ? 0 : null, o: pr ? pr.initial / 100 : null, d: pr ? pr.discount : 0, pf: pr ? pr.formatted : null, pc: pr ? pr.currency : null,
     r: rv && rv.total ? Math.round(rv.positive / rv.total * 100) : null, rd: rv ? rv.score_desc : null, rs: rv ? rv.score : null, rev: rv ? rv.total : 0,
-    m: a.metacritic ?? null, y: a.release_year ?? null, g: a.genres ? a.genres.split("、")[0]! : "", gs: a.genres || "", dev: a.developers || "", pub: a.publishers || "", desc: a.short_desc || "",
+    m: a.metacritic ?? null, mp: !!a.metacritic_pending && a.metacritic == null, y: a.release_year ?? null, g: a.genres ? a.genres.split("、")[0]! : "", gs: a.genres || "", dev: a.developers || "", pub: a.publishers || "", desc: a.short_desc || "",
     cover: a.cover ?? null, header: a.header ?? null, hero: a.hero ?? null, logo: a.logo ?? null, loaded: a.loaded, delisted: !!a.delisted,
   };
 }

@@ -5,6 +5,10 @@ import {
   getAchievements,
   getAppInfo,
   getLibrary,
+  getLibraryView,
+  metacriticPending,
+  ownsGame,
+  deleteExpiredSessions,
   getUser,
   markFillQueued,
   needsFill,
@@ -22,6 +26,9 @@ import { buildLoginUrl, checkCallbackParams, verifyWithSteam } from "./openid";
 import { limiter } from "./ratelimit";
 import {
   fetchAppDetails,
+  fetchStoreItems,
+  fetchTagList,
+  STORE_ITEMS_MAX,
   getOwnedGames,
   getPlayerAchievements,
   getPlayerSummary,
@@ -46,10 +53,16 @@ export default {
     }
   },
 
-  /** 每 30 分钟：挑最旧的价格和评分去刷新 */
+  /**
+   * 每 30 分钟：清掉过期的登录会话；挑最旧的价格和评分批量刷新（一次请求 50 个，这里最多 10 次）；
+   * 再给 40 个游戏补 Metacritic（商店接口，平均不到每分钟 2 次，离限流很远）
+   */
   async scheduled(_ev: ScheduledController, env: Env, _ctx: ExecutionContext) {
-    const ids = await staleAppids(env.DB, env.DEFAULT_CC, 120);
+    await deleteExpiredSessions(env.DB, Date.now());
+    const ids = await staleAppids(env.DB, env.DEFAULT_CC, 500);
     await enqueueFill(env, ids, env.DEFAULT_CC);
+    const mc = await metacriticPending(env.DB, 40);
+    await enqueueFill(env, mc, env.DEFAULT_CC, "metacritic");
   },
 
   async queue(batch: MessageBatch<FillMessage>, env: Env) {
@@ -67,6 +80,7 @@ export async function route(req: Request, env: Env, ctx: ExecutionContext): Prom
   if (p === "/auth/logout" && m === "POST") return logout(req, env);
   if (p === "/img" && m === "GET") return image(url, ctx);
   if (p === "/debug/probe" && m === "GET") return probe(req, url, env);
+  if (p === "/debug/items" && m === "GET") return debugItems(req, url, env);
 
   if (p.startsWith("/api/")) {
     const steamid = await currentUser(req, env);
@@ -180,24 +194,21 @@ async function sync(req: Request, env: Env, steamid: string): Promise<Response> 
 }
 
 async function library(env: Env, steamid: string, ctx: ExecutionContext): Promise<Response> {
-  const lib = await getLibrary(env.DB, steamid);
-  if (!lib) return json({ synced: false, games: [] });
-  const games = JSON.parse(lib.games_json) as OwnedGame[];
   const cc = env.DEFAULT_CC;
-  const info = await getAppInfo(env.DB, games.map((g) => g.appid), cc);
+  const { lib, games } = await getLibraryView(env.DB, steamid, cc);
+  if (!lib) return json({ synced: false, games: [] });
   const now = Date.now();
 
   let pending = 0;
   const out = games.map((g) => {
-    const a = info.get(g.appid);
-    if (!a || a.details_at === null) pending++;
-    return mergeGame(g, a);
+    if (g.details_at === null) pending++;
+    return mergeGame(g, g);
   });
 
   // 缺数据或数据过期：最多每 10 分钟替这个用户入队一次，不拖慢响应
   if (lib.fill_queued_at === null || now - lib.fill_queued_at > TTL.fillRequeue) {
     const missing = games.filter((g) => {
-      const n = needsFill(info.get(g.appid), now);
+      const n = needsFill(g, now);
       return n.details || n.reviews;
     });
     if (missing.length) ctx.waitUntil(queueMissing(env, steamid, missing, now, false));
@@ -222,11 +233,12 @@ export function mergeGame(g: OwnedGame, a: AppInfo | undefined) {
     name: g.name,
     playtime: g.playtime,
     playtime_2weeks: g.playtime_2weeks ?? 0,
-    last_played: g.last_played,
-    cover: img(`${cdn}/library_600x900.jpg`),
+    last_played_at: g.last_played_at,
+    // 商店给了带版本号的图片地址就用它，没有再按老规律拼（新游戏的路径带哈希，拼出来会 404，前端会退回）
+    cover: img(a?.cover_image ?? `${cdn}/library_600x900.jpg`),
     header: img(a?.header_image ?? `${cdn}/header.jpg`),
     // 光盘印刷面用：不带字的宣传大图 + 透明底的官方 logo（老游戏可能没有，前端会退回）
-    hero: img(`${cdn}/library_hero.jpg`),
+    hero: img(a?.hero_image ?? `${cdn}/library_hero.jpg`),
     logo: img(`${cdn}/logo.png`),
     loaded: !!a && a.details_at !== null,
     delisted: a?.ok === 0,
@@ -242,6 +254,8 @@ export function mergeGame(g: OwnedGame, a: AppInfo | undefined) {
           }
         : null,
     metacritic: a?.metacritic ?? null,
+    // Metacritic 在后台慢慢补，还没查过时前端别说“没有评分”
+    metacritic_pending: !!a && a.ok === 1 && a.metacritic_at === null,
     reviews:
       a && a.reviews_at !== null && a.total
         ? { score: a.score, score_desc: a.score_desc, positive: a.positive, negative: a.negative, total: a.total }
@@ -274,9 +288,7 @@ async function queueMissing(env: Env, steamid: string, games: OwnedGame[], now: 
 async function achievements(url: URL, env: Env, steamid: string): Promise<Response> {
   const appid = Number(url.searchParams.get("appid"));
   if (!Number.isInteger(appid) || appid <= 0) return json({ error: "bad_appid" }, { status: 400 });
-  const lib = await getLibrary(env.DB, steamid);
-  const owned = lib ? (JSON.parse(lib.games_json) as OwnedGame[]).some((g) => g.appid === appid) : false;
-  if (!owned) return json({ error: "not_owned" }, { status: 404 });
+  if (!(await ownsGame(env.DB, steamid, appid))) return json({ error: "not_owned" }, { status: 404 });
 
   const cached = await getAchievements(env.DB, steamid, appid);
   if (cached && Date.now() - cached.updated_at < TTL.achievements) {
@@ -360,6 +372,30 @@ async function probe(req: Request, url: URL, env: Env): Promise<Response> {
     results,
     limiter: await limiter(env).status(),
   });
+}
+
+/**
+ * 部署后手动调用，看批量接口真实返回了什么：/debug/items?appids=620,440
+ * 需要 Authorization: Bearer <DEBUG_TOKEN>。只读，不写数据库
+ */
+async function debugItems(req: Request, url: URL, env: Env): Promise<Response> {
+  if (!env.DEBUG_TOKEN) return new Response("not found", { status: 404 });
+  const auth = req.headers.get("authorization") ?? "";
+  if (!(await safeEqual(auth, `Bearer ${env.DEBUG_TOKEN}`))) return new Response("not found", { status: 404 });
+  const ids = (url.searchParams.get("appids") ?? "620")
+    .split(",")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .slice(0, STORE_ITEMS_MAX);
+  try {
+    const t = Date.now();
+    const items = await fetchStoreItems(env.STEAM_API_KEY, ids, env.DEFAULT_CC, env.STORE_LANG);
+    const tags = await fetchTagList(env.STEAM_API_KEY, env.STORE_LANG);
+    const names = new Map(tags.map((x) => [x.tagid, x.name]));
+    return json({ ms: Date.now() - t, tag_count: tags.length, items: items.map((it) => ({ ...it, tags: it.tagids.map((id) => names.get(id) ?? id) })) });
+  } catch (err) {
+    return json({ error: String(err) }, { status: 502 });
+  }
 }
 
 // ---------- 小工具 ----------

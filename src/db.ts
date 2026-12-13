@@ -1,5 +1,5 @@
 import { TTL, type Env } from "./env";
-import type { AppDetails, OwnedGame, ReviewSummary } from "./steam";
+import type { AppDetails, OwnedGame, ReviewSummary, StoreItem } from "./steam";
 
 export async function upsertUser(db: D1Database, steamid: string, persona: string | null, avatar: string | null) {
   const now = Date.now();
@@ -38,36 +38,104 @@ export async function getUser(db: D1Database, steamid: string) {
     .first<{ steamid: string; persona: string | null; avatar: string | null }>();
 }
 
+/**
+ * 同步一次游戏库：一个事务里写同步状态、删掉已经不在库里的游戏、插入或更新其余游戏。
+ * 游戏列表用一个 JSON 参数传进去，避开 D1 每条语句 100 个参数的限制；没变化的行不写，省写入额度
+ */
 export async function saveLibrary(db: D1Database, steamid: string, visible: boolean, games: OwnedGame[]) {
-  await db
-    .prepare(
-      `INSERT INTO libraries (steamid, visible, game_count, games_json, synced_at) VALUES (?1, ?2, ?3, ?4, ?5)
-       ON CONFLICT(steamid) DO UPDATE SET visible = ?2, game_count = ?3, games_json = ?4, synced_at = ?5`,
-    )
-    .bind(steamid, visible ? 1 : 0, games.length, JSON.stringify(games), Date.now())
-    .run();
+  const list = JSON.stringify(games);
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO libraries (steamid, visible, game_count, synced_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(steamid) DO UPDATE SET visible = ?2, game_count = ?3, synced_at = ?4`,
+      )
+      .bind(steamid, visible ? 1 : 0, games.length, Date.now()),
+    db
+      .prepare(
+        `DELETE FROM user_games WHERE steamid = ?1
+           AND appid NOT IN (SELECT json_extract(value, '$.appid') FROM json_each(?2))`,
+      )
+      .bind(steamid, list),
+    db
+      .prepare(
+        `INSERT INTO user_games (steamid, appid, name, playtime, playtime_2weeks, last_played_at, icon)
+         SELECT ?1, json_extract(value, '$.appid'), json_extract(value, '$.name'), json_extract(value, '$.playtime'),
+                json_extract(value, '$.playtime_2weeks'), json_extract(value, '$.last_played_at'), json_extract(value, '$.icon')
+           FROM json_each(?2) WHERE true
+         ON CONFLICT(steamid, appid) DO UPDATE SET
+           name = excluded.name, playtime = excluded.playtime, playtime_2weeks = excluded.playtime_2weeks,
+           last_played_at = excluded.last_played_at, icon = excluded.icon
+         WHERE user_games.name IS NOT excluded.name OR user_games.playtime IS NOT excluded.playtime
+            OR user_games.playtime_2weeks IS NOT excluded.playtime_2weeks
+            OR user_games.last_played_at IS NOT excluded.last_played_at OR user_games.icon IS NOT excluded.icon`,
+      )
+      .bind(steamid, list),
+  ]);
 }
 
 export interface LibraryRow {
   fill_queued_at: number | null;
   visible: number;
   game_count: number;
-  games_json: string;
   synced_at: number;
 }
 
+/** 同步状态（不含游戏列表） */
 export async function getLibrary(db: D1Database, steamid: string) {
   return db
-    .prepare(`SELECT visible, game_count, games_json, synced_at, fill_queued_at FROM libraries WHERE steamid = ?1`)
+    .prepare(`SELECT visible, game_count, synced_at, fill_queued_at FROM libraries WHERE steamid = ?1`)
     .bind(steamid)
     .first<LibraryRow>();
+}
+
+/** 这个用户拥有的游戏，连同全站缓存的商店数据，一条查询拿全 */
+const LIBRARY_VIEW_SQL = `
+  SELECT g.appid, g.name, g.playtime, g.playtime_2weeks, g.last_played_at, g.icon,
+         a.ok, a.header_image, a.cover_image, a.hero_image, a.metacritic, a.metacritic_at, a.is_free,
+         a.updated_at AS details_at, a.developers, a.publishers, a.genres, a.release_year, a.short_desc,
+         p.currency, p.initial, p.final, p.discount, p.formatted, p.updated_at AS price_at,
+         r.score, r.score_desc, r.positive, r.negative, r.total, r.updated_at AS reviews_at
+    FROM user_games g
+    LEFT JOIN apps a ON a.appid = g.appid
+    LEFT JOIN app_prices p ON p.appid = g.appid AND p.cc = ?2
+    LEFT JOIN app_reviews r ON r.appid = g.appid
+   WHERE g.steamid = ?1`;
+
+export type LibraryGame = OwnedGame & AppInfo;
+
+/**
+ * 读游戏库页面要的全部数据：同步状态和每个游戏的合并数据放进一个 batch，只跑一趟 D1。
+ * 前端补数据期间每几秒轮询一次，这里越省越好
+ */
+export async function getLibraryView(db: D1Database, steamid: string, cc: string) {
+  const [lib, games] = await db.batch([
+    db.prepare(`SELECT visible, game_count, synced_at, fill_queued_at FROM libraries WHERE steamid = ?1`).bind(steamid),
+    db.prepare(LIBRARY_VIEW_SQL).bind(steamid, cc),
+  ]);
+  return {
+    lib: ((lib!.results as LibraryRow[])[0] ?? null) as LibraryRow | null,
+    games: games!.results as LibraryGame[],
+  };
+}
+
+export async function ownsGame(db: D1Database, steamid: string, appid: number): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 AS x FROM user_games WHERE steamid = ?1 AND appid = ?2`)
+    .bind(steamid, appid)
+    .first<{ x: number }>();
+  return !!row;
 }
 
 export interface AppInfo {
   appid: number;
   ok: number | null;
   header_image: string | null;
+  cover_image: string | null;
+  hero_image: string | null;
   metacritic: number | null;
+  /** NULL = Metacritic 还没查过 */
+  metacritic_at: number | null;
   is_free: number | null;
   developers: string | null;
   publishers: string | null;
@@ -96,8 +164,8 @@ export async function getAppInfo(db: D1Database, appids: number[], cc: string): 
   const { results } = await db
     .prepare(
       `SELECT j.value AS appid,
-              a.ok, a.header_image, a.metacritic, a.is_free, a.updated_at AS details_at,
-              a.developers, a.publishers, a.genres, a.release_year, a.short_desc,
+              a.ok, a.header_image, a.cover_image, a.hero_image, a.metacritic, a.metacritic_at, a.is_free,
+              a.updated_at AS details_at, a.developers, a.publishers, a.genres, a.release_year, a.short_desc,
               p.currency, p.initial, p.final, p.discount, p.formatted, p.updated_at AS price_at,
               r.score, r.score_desc, r.positive, r.negative, r.total, r.updated_at AS reviews_at
          FROM json_each(?1) j
@@ -122,44 +190,101 @@ export function needsFill(info: AppInfo | undefined, now: number): { details: bo
   return { details: detailsStale || priceStale, reviews: reviewsStale };
 }
 
+/** 一款游戏要写进去的商店数据，两种来源（批量接口、appdetails）都先整理成这个样子 */
+export interface AppRecord {
+  ok: boolean;
+  name: string | null;
+  is_free: boolean | null;
+  header_image: string | null;
+  cover_image: string | null;
+  hero_image: string | null;
+  /** undefined = 这次的来源没有 Metacritic，保留旧值 */
+  metacritic?: number | null;
+  developers: string[] | null;
+  publishers: string[] | null;
+  genres: string[] | null;
+  release_year: number | null;
+  short_desc: string | null;
+  price: AppDetails["price"];
+}
+
+export function recordFromDetails(d: AppDetails): AppRecord {
+  return { ...d, cover_image: null, hero_image: null };
+}
+
+/** 批量接口只给标签 id，类型取权重最高的前三个标签的名字 */
+export function recordFromItem(it: StoreItem, tagNames: Map<number, string>): AppRecord {
+  const genres = it.tagids.map((id) => tagNames.get(id)).filter((x): x is string => !!x).slice(0, 3);
+  return { ...it, genres: genres.length ? genres : null };
+}
+
+const join = (list: string[] | null) => (list && list.length ? list.join("、") : null);
+
 export function appWriteStatements(
   db: D1Database,
   appid: number,
   cc: string,
-  details: AppDetails | null,
+  rec: AppRecord | null,
   reviews: ReviewSummary | null,
 ): D1PreparedStatement[] {
   const now = Date.now();
   const stmts: D1PreparedStatement[] = [];
-  if (details) {
+  if (rec) {
+    const mcKnown = rec.metacritic !== undefined;
     stmts.push(
       db
         .prepare(
-          `INSERT INTO apps (appid, ok, name, header_image, metacritic, is_free, updated_at,
-                             developers, publishers, genres, release_year, short_desc)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+          `INSERT INTO apps (appid, ok, name, header_image, metacritic, is_free, updated_at, release_year, short_desc,
+                             developers, publishers, genres, cover_image, hero_image, metacritic_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, CASE WHEN ?15 THEN ?7 END)
            ON CONFLICT(appid) DO UPDATE SET ok = ?2, name = COALESCE(?3, name), header_image = COALESCE(?4, header_image),
-             metacritic = ?5, is_free = ?6, updated_at = ?7,
-             developers = COALESCE(?8, developers), publishers = COALESCE(?9, publishers), genres = COALESCE(?10, genres),
-             release_year = COALESCE(?11, release_year), short_desc = COALESCE(?12, short_desc)`,
+             metacritic = CASE WHEN ?15 THEN ?5 ELSE metacritic END,
+             metacritic_at = CASE WHEN ?15 THEN ?7 ELSE metacritic_at END,
+             is_free = ?6, updated_at = ?7,
+             release_year = COALESCE(?8, release_year), short_desc = COALESCE(?9, short_desc),
+             developers = COALESCE(?10, developers), publishers = COALESCE(?11, publishers), genres = COALESCE(?12, genres),
+             cover_image = COALESCE(?13, cover_image), hero_image = COALESCE(?14, hero_image)`,
         )
         .bind(
           appid,
-          details.ok ? 1 : 0,
-          details.name,
-          details.header_image,
-          details.metacritic,
-          details.is_free === null ? null : details.is_free ? 1 : 0,
+          rec.ok ? 1 : 0,
+          rec.name,
+          rec.header_image,
+          rec.metacritic ?? null,
+          rec.is_free === null ? null : rec.is_free ? 1 : 0,
           now,
-          details.developers,
-          details.publishers,
-          details.genres,
-          details.release_year,
-          details.short_desc,
+          rec.release_year,
+          rec.short_desc,
+          join(rec.developers),
+          join(rec.publishers),
+          join(rec.genres),
+          rec.cover_image,
+          rec.hero_image,
+          mcKnown ? 1 : 0,
         ),
     );
-    if (details.price) {
-      const p = details.price;
+    /* 开发商、发行商、类型另存一份到 app_terms（apps 上拼好的字符串是给读取用的冗余）。
+       这次给了哪一类，就整类替换；没给的保留旧的 */
+    const terms: [string, string[] | null][] = [
+      ["developer", rec.developers],
+      ["publisher", rec.publishers],
+      ["genre", rec.genres],
+    ];
+    for (const [kind, list] of terms) {
+      if (!list || list.length === 0) continue;
+      stmts.push(
+        db.prepare(`DELETE FROM app_terms WHERE appid = ?1 AND kind = ?2`).bind(appid, kind),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO app_terms (appid, kind, name, pos)
+             SELECT ?1, ?2, value, key + 1 FROM json_each(?3)`,
+          )
+          .bind(appid, kind, JSON.stringify(list)),
+      );
+    }
+    /* 要卖钱的游戏总写一行价格，商店暂时没有可买选项时写空价格，也记下查过的时间，免得一直重查 */
+    if (rec.ok && rec.is_free !== true) {
+      const p = rec.price;
       stmts.push(
         db
           .prepare(
@@ -168,7 +293,7 @@ export function appWriteStatements(
              ON CONFLICT(appid, cc) DO UPDATE SET currency = ?3, initial = ?4, final = ?5, discount = ?6,
                formatted = ?7, updated_at = ?8`,
           )
-          .bind(appid, cc, p.currency, p.initial, p.final, p.discount, p.formatted, now),
+          .bind(appid, cc, p?.currency ?? null, p?.initial ?? null, p?.final ?? null, p?.discount ?? null, p?.formatted ?? null, now),
       );
     }
   }
@@ -185,6 +310,52 @@ export function appWriteStatements(
     );
   }
   return stmts;
+}
+
+/** 只补 Metacritic（来自 appdetails） */
+export function metacriticStatement(db: D1Database, appid: number, score: number | null): D1PreparedStatement {
+  return db
+    .prepare(`UPDATE apps SET metacritic = ?2, metacritic_at = ?3 WHERE appid = ?1`)
+    .bind(appid, score, Date.now());
+}
+
+/** 定时任务：还没查过（或很久没查）Metacritic 的游戏，没查过的先来 */
+export async function metacriticPending(db: D1Database, limit: number): Promise<number[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT appid FROM apps WHERE ok = 1 AND (metacritic_at IS NULL OR metacritic_at < ?1)
+        ORDER BY metacritic_at IS NOT NULL, metacritic_at LIMIT ?2`,
+    )
+    .bind(Date.now() - TTL.metacritic, limit)
+    .all<{ appid: number }>();
+  return results.map((r) => r.appid);
+}
+
+/** 标签名字表。返回空表或过期时由调用方去 Steam 拉 */
+export async function getTagNames(db: D1Database, lang: string): Promise<{ names: Map<number, string>; updatedAt: number }> {
+  const { results } = await db
+    .prepare(`SELECT tagid, name, updated_at FROM tags WHERE lang = ?1`)
+    .bind(lang)
+    .all<{ tagid: number; name: string; updated_at: number }>();
+  const names = new Map<number, string>();
+  let updatedAt = 0;
+  for (const r of results) {
+    names.set(r.tagid, r.name);
+    updatedAt = Math.max(updatedAt, r.updated_at);
+  }
+  return { names, updatedAt };
+}
+
+export async function saveTagNames(db: D1Database, lang: string, tags: { tagid: number; name: string }[]) {
+  if (tags.length === 0) return;
+  await db
+    .prepare(
+      `INSERT INTO tags (lang, tagid, name, updated_at)
+       SELECT ?1, json_extract(value, '$.tagid'), json_extract(value, '$.name'), ?3 FROM json_each(?2) WHERE true
+       ON CONFLICT(lang, tagid) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
+    )
+    .bind(lang, JSON.stringify(tags), Date.now())
+    .run();
 }
 
 export async function markFillQueued(db: D1Database, steamid: string, at: number) {
@@ -217,10 +388,16 @@ export async function saveAchievements(
 export async function deleteUserData(db: D1Database, steamid: string) {
   await db.batch([
     db.prepare(`DELETE FROM sessions WHERE steamid = ?1`).bind(steamid),
+    db.prepare(`DELETE FROM user_games WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM libraries WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM achievements WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM users WHERE steamid = ?1`).bind(steamid),
   ]);
+}
+
+/** 定时任务：删掉过期的登录会话 */
+export async function deleteExpiredSessions(db: D1Database, now: number) {
+  await db.prepare(`DELETE FROM sessions WHERE expires_at <= ?1`).bind(now).run();
 }
 
 /** 定时任务：找最旧的价格和评分去刷新 */

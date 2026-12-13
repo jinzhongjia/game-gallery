@@ -24,7 +24,7 @@
     }
   ],
 
-  // 后台补价格和评分。并发固定为 1，配合 Durable Object 令牌桶，全站对 Steam 商店的速率可控
+  // 后台补商店数据。并发固定为 1，配合 Durable Object 令牌桶（Web API、商店接口各一个），全站对 Steam 的速率可控
   "queues": {
     "producers": [{ "binding": "FILL_QUEUE", "queue": "game-gallery-fill" }],
     "consumers": [
@@ -44,18 +44,20 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SteamRateLimiter"] }],
 
-  // 每 30 分钟刷新最旧的价格和评分
+  // 每 30 分钟：清过期登录，批量刷新最旧的价格和评分，补一点 Metacritic
   "triggers": { "crons": ["*/30 * * * *"] },
 
   "vars": {
     "DEFAULT_CC": "cn",
     "STORE_LANG": "schinese",
-    // 每个队列消息里放几个 appid。免费版每次调用最多 50 个子请求，每个游戏要 2 次 fetch + 1 次令牌申请
-    "APPIDS_PER_MESSAGE": "12",
-    // 全站对 Steam 商店的最小请求间隔（毫秒）。1500 ≈ 每 5 分钟 200 次
+    // 每个队列消息里放几个 appid，就是一次批量请求（IStoreBrowseService/GetItems）拿几个游戏。最多 50
+    "APPIDS_PER_MESSAGE": "50",
+    // 带 key 的 Web API 的最小请求间隔（毫秒）。按 key 计额度，每天 10 万次，1000 已经很保守
+    "WEBAPI_MIN_INTERVAL_MS": "1000",
+    // 商店接口（appdetails，只用来慢慢补 Metacritic 和兜底）的最小请求间隔。1500 ≈ 每 5 分钟 200 次
     "STORE_MIN_INTERVAL_MS": "1500"
   }
   // 机密（不要写在这里），用 wrangler secret put 设置：
   //   STEAM_API_KEY  - Steam Web API key
-  //   DEBUG_TOKEN    - 可选，设置后才开放 /debug/probe 测限流接口
+  //   DEBUG_TOKEN    - 可选，设置后才开放 /debug/probe（测商店限流）和 /debug/items（看批量接口返回）
 }

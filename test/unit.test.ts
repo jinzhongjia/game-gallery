@@ -86,8 +86,8 @@ describe("steam parsers", () => {
     });
     expect(r.visible).toBe(true);
     expect(r.games.map((g) => g.appid)).toEqual([620, 400]);
-    expect(r.games[0]).toMatchObject({ playtime: 1200, playtime_2weeks: 30, last_played: 1700000000 });
-    expect(r.games[1]).toMatchObject({ playtime: null, playtime_2weeks: 0, last_played: null, icon: null });
+    expect(r.games[0]).toMatchObject({ playtime: 1200, playtime_2weeks: 30, last_played_at: 1700000000000 });
+    expect(r.games[1]).toMatchObject({ playtime: null, playtime_2weeks: 0, last_played_at: null, icon: null });
   });
 
   it("parses app details with the detail-page fields", () => {
@@ -114,8 +114,8 @@ describe("steam parsers", () => {
     expect(d).toMatchObject({
       ok: true,
       metacritic: 95,
-      developers: "Valve",
-      genres: "动作、冒险",
+      developers: ["Valve"],
+      genres: ["动作", "冒险"],
       release_year: 2011,
       short_desc: '"Portal 2" 续作&更多',
       price: { currency: "CNY", initial: 3700, final: 740, discount: 80, formatted: "¥ 7.40" },
@@ -196,5 +196,29 @@ describe("needsFill", () => {
   it("does not chase prices for free or delisted games", () => {
     expect(needsFill({ ...fresh, is_free: 1, price_at: null }, now).details).toBe(false);
     expect(needsFill({ ...fresh, ok: 0, price_at: null }, now).details).toBe(false);
+  });
+});
+
+describe("batch store items", () => {
+  it("parses a sparse item and formats prices without Steam's string", async () => {
+    const { parseStoreItems, formatPrice } = await import("../src/steam");
+    expect(formatPrice(123456, "cn")).toBe("¥ 1,234.56");
+    const [a, b] = parseStoreItems(
+      {
+        response: {
+          store_items: [
+            { id: 10, success: 1, is_free: false, best_purchase_option: { final_price_in_cents: "990", discount_pct: 0 } },
+            { id: 20, success: 42 },
+          ],
+        },
+      },
+      "cn",
+    );
+    expect(a).toMatchObject({
+      appid: 10, ok: true, header_image: null, release_year: null, tagids: [],
+      price: { currency: "CNY", initial: 990, final: 990, discount: 0, formatted: "¥ 9.90" },
+      reviews: { total: 0, positive: 0, negative: 0, score: null },
+    });
+    expect(b).toMatchObject({ appid: 20, ok: false, price: null, is_free: null });
   });
 });

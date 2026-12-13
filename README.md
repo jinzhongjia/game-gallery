@@ -1,6 +1,6 @@
 # 游戏陈列馆（Worker 原型）
 
-用 Steam 登录，把自己的游戏库摆成 3D 实体陈列：卡带、光盘、光盘盒三种外观，横排、环形、多米诺三种摆法，带价格、评测、游玩时长、成就和详情页，能生成分享图。全部跑在 Cloudflare 免费版上。
+用 Steam 登录，把自己的游戏库摆成 3D 实体陈列：卡带、光盘、光盘盒三种外观，横排、环形、多米诺三种摆法，带价格、评测、游玩时长、成就和详情页，能生成分享图。跑在 Cloudflare Workers 付费版上（D1 跟着用付费额度）。
 
 ## 目录
 
@@ -9,8 +9,8 @@ src/index.ts      路由：登录、/api/*、图片代理、测限流接口、�
 src/openid.ts     Steam OpenID 2.0 登录和校验
 src/steam.ts      Steam 接口的请求和解析
 src/db.ts         D1 读写
-src/fill.ts       后台补价格、评测、详情（走队列）
-src/ratelimit.ts  全站共用的令牌桶（Durable Object），控制打 Steam 商店的速率
+src/fill.ts       后台补商店数据（走队列）：批量接口为主，appdetails 只补 Metacritic 和兜底
+src/ratelimit.ts  全站令牌桶（Durable Object），Web API 和商店接口各一个，分开控制速率
 migrations/       D1 表结构
 web/              前端：Solid + three.js，Vite 打包到 dist/
   src/gallery/    3D 场景（scene.ts）和贴图绘制（art.ts）
@@ -42,17 +42,19 @@ npm run typecheck && npm test
 5. 建表：`npm run db:migrate:remote`
 6. 设置机密：
    - `npx wrangler secret put STEAM_API_KEY`
-   - 可选：`npx wrangler secret put DEBUG_TOKEN`（随便一串长随机字符，设了才开放测限流接口）
+   - 可选：`npx wrangler secret put DEBUG_TOKEN`（随便一串长随机字符，设了才开放两个调试接口）
 7. 发布：`npm run deploy`（会先自动打包前端）。默认地址是 `https://game-gallery.<你的子域>.workers.dev`，也可以在 Cloudflare 后台给 Worker 绑自己的域名。
 
-### 上线后先测一下 Steam 商店的限流
+### 上线后看一眼批量接口
 
 ```bash
 curl -H "Authorization: Bearer <DEBUG_TOKEN>" \
-  "https://<你的地址>/debug/probe?n=40&gap_ms=1000"
+  "https://<你的地址>/debug/items?appids=620,440,1091500"
 ```
 
-它会按顺序请求最多 40 次商店接口，返回每次的状态码、耗时和第一次被限流是第几次。根据结果调 `wrangler.jsonc` 里的 `STORE_MIN_INTERVAL_MS`（默认 1500 毫秒一次）。别在有用户的时候跑，它会占用同一个出口 IP 的额度。
+返回批量接口整理好的数据：名字、图片地址、开发商、标签、价格、评测。价格和标签正常，商店数据就都走批量了。批量接口出错时会自动退回 appdetails 一个一个查，日志里会有 `GetItems failed`。
+
+`/debug/probe?n=40&gap_ms=1000` 还在，用来测商店接口（appdetails）的限流，结果用来调 `STORE_MIN_INTERVAL_MS`。现在只有 Metacritic 和兜底走这条路，平时用不到。
 
 ## 接口
 
@@ -67,21 +69,24 @@ curl -H "Authorization: Bearer <DEBUG_TOKEN>" \
 | `GET /api/library` | 游戏库加上缓存的价格、评测、详情；缺的会放进队列慢慢补，`pending` 是还差几款 |
 | `GET /api/achievements?appid=` | 成就进度，缓存 6 小时 |
 | `GET /img?u=` | 封面图代理，只放行 Steam 的图片域名，边缘缓存 7 天 |
-| `GET /debug/probe` | 测限流，需要 `DEBUG_TOKEN` |
+| `GET /debug/items?appids=` | 看批量接口的返回，需要 `DEBUG_TOKEN` |
+| `GET /debug/probe` | 测商店接口的限流，需要 `DEBUG_TOKEN` |
 
 ## 存了什么
 
 - 用户：Steam ID、昵称、头像地址。
 - 会话：只存令牌的 SHA-256，Cookie 是 HttpOnly + Secure + SameSite=Lax，30 天过期。
-- 游戏库：每个用户一行 JSON（省 D1 的写入额度）。
-- 游戏的商店数据、价格、评测：全站共用，不属于个人数据，删除账号时保留。
+- 游戏库：`user_games` 一人一游戏一行（时长、最后游玩时间，时间都是毫秒），`libraries` 只存同步状态。
+- 游戏的商店数据、价格、评测：全站共用，不属于个人数据，删除账号时保留。开发商、发行商、类型在 `apps` 上存一份拼好的字符串给读取用，`app_terms` 再按一个名字一行存一份，方便以后筛选。
+- 读游戏库是一次 D1 往返：同步状态和「用户游戏 × 商店数据 × 价格 × 评测」的联表查询放在同一个 batch 里。
+- 过期会话由定时任务清掉。
 
 ## 已知的限制和风险
 
-- **商店接口没有官方文档**：`appdetails` 大约每个 IP 每 5 分钟 200 次。Worker 的出口 IP 和别人共用，可能比这更早被限，所以上线后先用 `/debug/probe` 测。被限（429/403）后会整体暂停 5 分钟再继续。
-- **大库第一次补数据很慢**：每款游戏要 2 次请求，按 1.5 秒一次算，1000 款要 50 分钟左右。前端会边补边显示，没补到的先用生成的封面和“读取中”。玩得多的先补。
-- **免费版每次调用只有 10 毫秒 CPU**：几千款游戏的库在 `/api/library` 里解析和拼数据可能超时。遇到了再考虑分页或者换付费版（5 美元一个月，CPU 30 秒）。
-- **免费版额度**：队列每天 1 万次操作（每条消息约 3 次，每条 12 款游戏），D1 每天 10 万行写入。用户多了要盯一下。
+- **怎么避开限流**：商店数据用 `IStoreBrowseService/GetItems` 批量拿，一次 50 款，带 key 走 Web API，按 key 计额度（每天 10 万次），不吃商店那边按出口 IP 算的严格限流。1000 款游戏的库第一次补数据只要 20 次请求，按 1 秒一次，一两分钟就能补完。Worker 的出口 IP 和别人共用，所以按 IP 限流的 `appdetails` 只留给 Metacritic（定时任务每 30 分钟补 40 款）和批量接口出问题时兜底。两条路各有令牌桶，被限（429）后按 Steam 给的 Retry-After 暂停，没给就 Web API 停 2 分钟、商店接口停 5 分钟。
+- **批量接口也没有官方文档**：是 Steam 商店自己的网页在用的接口，字段名照它的 protobuf 定义。改版的话会自动退回 appdetails，网站照常能用，只是变慢。
+- **类型来自标签**：批量接口不给官方“类型”，用权重最高的三个用户标签（中文名字从 `IStoreService/GetTagList` 拿，缓存 7 天）。走兜底路径的游戏还是官方类型。
+- **Metacritic 是慢慢补的**：没补到之前详情页显示“还在获取”。
 - **中国大陆的访客**：three.js 已经打包进站里，不受影响；字体仍从 Google Fonts 加载。访客在中国大陆时 Google Fonts 打不开，页面退回系统字体，3D 封面上的字会变普通。要照顾这部分访客，就把字体文件放进 `web/public/` 自己托管。
 - **价格只有一个地区**：`DEFAULT_CC` 默认 `cn`。按用户所在地区显示价格要多存几份价格，额度会跟着翻倍。
 - **没做的**：分享链接（别人打开能看到同一个陈列）和把分享图存进 R2；现在分享图只在浏览器里生成、长按保存。

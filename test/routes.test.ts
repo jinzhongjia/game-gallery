@@ -70,8 +70,38 @@ const store: Record<number, unknown> = {
   999: { success: false },
 };
 
+// IStoreBrowseService/GetItems 的样子（字段名照 Steam 的 protobuf）
+const items: Record<number, Record<string, unknown>> = {
+  620: {
+    success: 1,
+    name: "Portal 2",
+    is_free: false,
+    assets: {
+      asset_url_format: "steam/apps/620/${FILENAME}?t=1745363004",
+      header: "header.jpg",
+      library_capsule: "library_600x900.jpg",
+      library_hero: "library_hero.jpg",
+    },
+    basic_info: { short_description: "传送门续作", developers: [{ name: "Valve" }], publishers: ["Valve"] },
+    release: { steam_release_date: 1303171200 },
+    tags: [{ tagid: 21, weight: 50 }, { tagid: 19, weight: 100 }, { tagid: 77, weight: 10 }],
+    best_purchase_option: { final_price_in_cents: "740", original_price_in_cents: "3700", discount_pct: 80 },
+    reviews: { summary_filtered: { review_count: 621, percent_positive: 99, review_score: 9, review_score_label: "好评如潮" } },
+  },
+  440: { success: 1, name: "Team Fortress 2", is_free: true, reviews: { summary_filtered: { review_count: 0 } } },
+  999: { success: 42 },
+};
+
 function defaultSteam(): Record<string, Handler> {
   return {
+    "api.steampowered.com/IStoreBrowseService/GetItems/v1/": (u) => {
+      const input = JSON.parse(u.searchParams.get("input_json")!) as { ids: { appid: number }[] };
+      return Response.json({
+        response: { store_items: input.ids.map(({ appid }) => ({ item_type: 0, id: appid, appid, ...(items[appid] ?? { success: 42 }) })) },
+      });
+    },
+    "api.steampowered.com/IStoreService/GetTagList/v1/": () =>
+      Response.json({ response: { version_hash: "x", tags: [{ tagid: 19, name: "动作" }, { tagid: 21, name: "冒险" }, { tagid: 77, name: "解谜" }] } }),
     "steamcommunity.com/openid/login": () => new Response("ns:http://specs.openid.net/auth/2.0\nis_valid:true\n"),
     "api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/": () =>
       Response.json({
@@ -275,17 +305,22 @@ describe("library", () => {
       price: { final: 740, discount: 80, formatted: "¥ 7.40" },
       reviews: { score_desc: "好评如潮", total: 621 },
       developers: "Valve",
-      genres: "动作",
+      genres: "动作、冒险、解谜",
       release_year: 2011,
       short_desc: "传送门续作",
     });
-    expect(portal.cover).toMatch(/^\/img\?u=.*library_600x900\.jpg$/);
-    expect(portal.hero).toMatch(/^\/img\?u=.*library_hero\.jpg$/);
+    // 商店给的带版本号的地址
+    expect(decodeURIComponent(portal.cover)).toContain("620/library_600x900.jpg?t=1745363004");
+    expect(decodeURIComponent(portal.hero)).toContain("620/library_hero.jpg?t=1745363004");
     expect(portal.logo).toMatch(/^\/img\?u=.*logo\.png$/);
     expect(lib.games.find((g: { appid: number }) => g.appid === 440)).toMatchObject({ is_free: true, price: null });
     expect(lib.games.find((g: { appid: number }) => g.appid === 999)).toMatchObject({ delisted: true, loaded: true });
-    // 数据都新鲜，不再入队
+    // 数据都新鲜，不再入队；两批游戏只发了两次批量请求，没碰商店接口
     expect(sent).toHaveLength(0);
+    expect(calls.filter((c) => c.endsWith("GetItems/v1/"))).toHaveLength(2);
+    expect(calls).not.toContain("store.steampowered.com/api/appdetails");
+    expect(calls.filter((c) => c.endsWith("GetTagList/v1/"))).toHaveLength(1);
+    expect(portal).toMatchObject({ metacritic: null, metacritic_pending: true });
 
     // 冷却期内再同步
     const again = await call(env, "/api/sync", post);
@@ -300,15 +335,59 @@ describe("library", () => {
     expect(s).toMatchObject({ visible: false, game_count: 0 });
   });
 
-  it("backs off when the store rate-limits", async () => {
+  it("backs off when the Web API rate-limits, honouring Retry-After", async () => {
     const { env, sent } = makeEnv();
     const session = await login(env);
     await call(env, "/api/sync", { method: "POST", cookie: session, headers: { origin: ORIGIN } });
-    steam["store.steampowered.com/api/appdetails"] = () => new Response("", { status: 429 });
+    steam["api.steampowered.com/IStoreBrowseService/GetItems/v1/"] = () =>
+      new Response("", { status: 429, headers: { "retry-after": "600" } });
     const msg = { body: sent[0]!, ack: vi.fn(), retry: vi.fn() };
     await handleFillMessage(env, msg as unknown as Message<FillMessage>);
     expect(msg.ack).not.toHaveBeenCalled();
-    expect(msg.retry).toHaveBeenCalledWith({ delaySeconds: 300 });
+    expect(msg.retry).toHaveBeenCalledWith({ delaySeconds: 600 });
+    expect(calls).not.toContain("store.steampowered.com/api/appdetails");
+  });
+
+  it("falls back to appdetails when the batch API breaks, and backs off there too", async () => {
+    const { env, sent } = makeEnv();
+    const session = await login(env);
+    await call(env, "/api/sync", { method: "POST", cookie: session, headers: { origin: ORIGIN } });
+    steam["api.steampowered.com/IStoreBrowseService/GetItems/v1/"] = () => new Response("", { status: 500 });
+    const body = sent.find((b) => b.appids.includes(620))!;
+    sent.length = 0;
+    const ok = { body, ack: vi.fn(), retry: vi.fn() };
+    await handleFillMessage(env, ok as unknown as Message<FillMessage>);
+    expect(ok.ack).toHaveBeenCalled();
+    const lib = await (await call(env, "/api/library", { cookie: session })).json();
+    expect(lib.games.find((g: { appid: number }) => g.appid === 620)).toMatchObject({
+      loaded: true,
+      genres: "动作",
+      price: { formatted: "¥ 7.40" },
+      metacritic_pending: false,
+    });
+
+    steam["store.steampowered.com/api/appdetails"] = () => new Response("", { status: 429 });
+    const db = (env.DB as unknown as { raw: import("node:sqlite").DatabaseSync }).raw;
+    db.prepare(`DELETE FROM apps WHERE appid = 620`).run();
+    const limited = { body, ack: vi.fn(), retry: vi.fn() };
+    await handleFillMessage(env, limited as unknown as Message<FillMessage>);
+    expect(limited.retry).toHaveBeenCalledWith({ delaySeconds: 300 });
+  });
+
+  it("fills Metacritic slowly from the cron", async () => {
+    const { env, sent } = makeEnv();
+    const session = await login(env);
+    await call(env, "/api/sync", { method: "POST", cookie: session, headers: { origin: ORIGIN } });
+    await drainQueue(env, sent);
+    store[620] = { success: true, data: { ...(store[620] as { data: object }).data, metacritic: { score: 95 } } };
+    const { ctx } = makeCtx();
+    await worker.scheduled({} as ScheduledController, env, ctx);
+    expect(sent.map((b) => b.kind)).toEqual(["metacritic"]);
+    expect(sent[0]!.appids.sort()).toEqual([440, 620]);
+    await drainQueue(env, sent);
+    const lib = await (await call(env, "/api/library", { cookie: session })).json();
+    expect(lib.games.find((g: { appid: number }) => g.appid === 620)).toMatchObject({ metacritic: 95, metacritic_pending: false });
+    delete (store[620] as { data: { metacritic?: unknown } }).data.metacritic;
   });
 
   it("caches achievements and only for owned games", async () => {
@@ -324,6 +403,28 @@ describe("library", () => {
     expect((await call(env, "/api/achievements?appid=12345", { cookie: session })).status).toBe(404);
   });
 
+  it("drops games that left the library on resync and keeps terms in order", async () => {
+    const { env, sent } = makeEnv();
+    const session = await login(env);
+    const post = { method: "POST", cookie: session, headers: { origin: ORIGIN } };
+    await call(env, "/api/sync", post);
+    await drainQueue(env, sent);
+    const db = (env.DB as unknown as { raw: import("node:sqlite").DatabaseSync }).raw;
+    expect(db.prepare(`SELECT name, pos FROM app_terms WHERE appid = 620 AND kind = 'genre' ORDER BY pos`).all())
+      .toEqual([{ name: "动作", pos: 1 }, { name: "冒险", pos: 2 }, { name: "解谜", pos: 3 }]);
+
+    steam["api.steampowered.com/IPlayerService/GetOwnedGames/v1/"] = () =>
+      Response.json({ response: { game_count: 1, games: [{ appid: 620, name: "Portal 2", playtime_forever: 1300 }] } });
+    db.prepare(`UPDATE libraries SET synced_at = 0`).run();
+    const s = await (await call(env, "/api/sync", post)).json();
+    expect(s).toMatchObject({ visible: true, game_count: 1 });
+    expect(db.prepare(`SELECT appid, playtime, playtime_2weeks FROM user_games`).all())
+      .toEqual([{ appid: 620, playtime: 1300, playtime_2weeks: 0 }]);
+    const lib = await (await call(env, "/api/library", { cookie: session })).json();
+    expect(lib.games.map((g: { appid: number }) => g.appid)).toEqual([620]);
+    expect(lib.games[0]).toMatchObject({ developers: "Valve", genres: "动作、冒险、解谜" });
+  });
+
   it("deletes everything about the user", async () => {
     const { env } = makeEnv();
     const session = await login(env);
@@ -331,7 +432,7 @@ describe("library", () => {
     const res = await call(env, "/api/me", { method: "DELETE", cookie: session, headers: { origin: ORIGIN } });
     expect(res.status).toBe(200);
     const db = (env.DB as unknown as { raw: import("node:sqlite").DatabaseSync }).raw;
-    for (const t of ["users", "sessions", "libraries", "achievements"]) {
+    for (const t of ["users", "sessions", "libraries", "user_games", "achievements"]) {
       expect((db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n).toBe(0);
     }
   });
@@ -362,6 +463,14 @@ describe("debug probe", () => {
     expect((await call(env, "/debug/probe", { headers: { authorization: "Bearer wrong" } })).status).toBe(404);
   });
 
+  it("shows what the batch API returns", async () => {
+    const { env } = makeEnv();
+    expect((await call(env, "/debug/items?appids=620")).status).toBe(404);
+    const body = await (await call(env, "/debug/items?appids=620,999", { headers: { authorization: "Bearer debug-secret" } })).json();
+    expect(body.items[0]).toMatchObject({ appid: 620, tags: ["动作", "冒险", "解谜"], price: { final: 740 } });
+    expect(body.items[1]).toMatchObject({ appid: 999, ok: false });
+  });
+
   it("stops at the first rate-limit reply", async () => {
     const { env } = makeEnv();
     let n = 0;
@@ -382,7 +491,10 @@ describe("worker entry", () => {
     const { ctx } = makeCtx();
     const res = await worker.fetch(new Request(ORIGIN + "/"), env, ctx);
     expect(await res.text()).toContain("asset");
+    const db = (env.DB as unknown as { raw: import("node:sqlite").DatabaseSync }).raw;
+    db.prepare(`INSERT INTO sessions VALUES ('old', ?1, 1), ('live', ?1, ?2)`).run(STEAMID, Date.now() + 60_000);
     await worker.scheduled({} as ScheduledController, env, ctx);
     expect(sent).toHaveLength(0);
+    expect(db.prepare(`SELECT token_hash FROM sessions`).all()).toEqual([{ token_hash: "live" }]);
   });
 });

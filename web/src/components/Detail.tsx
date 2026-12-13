@@ -53,7 +53,7 @@ export function Detail() {
           <div class="sec"><h3>用户评测</h3>
             <div class="rv"><b id="dTier" class={t()[1]}>{t()[0]}</b><span id="dRevTxt">{gg().r === null ? "" : `${gg().r}% 好评 · 共 ${gg().rev.toLocaleString("zh-CN")} 篇，好评 ${Math.round(gg().rev * gg().r! / 100).toLocaleString("zh-CN")} 篇`}</span></div>
             <div class="meter" aria-hidden="true"><i id="dRevBar" style={{ width: gg().r === null ? "0" : gg().r + "%" }} /></div>
-            <p class="mc" id="dMc">{gg().m ? <><b style={{ background: gg().m! >= 75 ? "#7ad7a2" : gg().m! >= 50 ? "#e8c46e" : "#ff8a7a" }}>{gg().m}</b>Metacritic 媒体评分</> : "这款游戏没有 Metacritic 评分"}</p>
+            <p class="mc" id="dMc">{gg().m ? <><b style={{ background: gg().m! >= 75 ? "#7ad7a2" : gg().m! >= 50 ? "#e8c46e" : "#ff8a7a" }}>{gg().m}</b>Metacritic 媒体评分</> : gg().mp ? "Metacritic 评分还在获取" : "这款游戏没有 Metacritic 评分"}</p>
           </div>
           <div class="sec"><h3>你的记录</h3>
             <div class="g4">
