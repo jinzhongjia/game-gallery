@@ -16,7 +16,7 @@
     {
       "binding": "DB",
       "database_name": "game-gallery-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "90caae7c-fb8a-4218-aeb0-f03fcfcd8627",
       "migrations_dir": "migrations"
     }
   ],
