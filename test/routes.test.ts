@@ -84,7 +84,7 @@ const items: Record<number, Record<string, unknown>> = {
     },
     basic_info: { short_description: "传送门续作", developers: [{ name: "Valve" }], publishers: ["Valve"] },
     release: { steam_release_date: 1303171200 },
-    tags: [{ tagid: 21, weight: 50 }, { tagid: 19, weight: 100 }, { tagid: 77, weight: 10 }],
+    tags: [{ tagid: 21, weight: 50 }, { tagid: 4182, weight: 200 }, { tagid: 19, weight: 100 }, { tagid: 77, weight: 10 }],
     best_purchase_option: { final_price_in_cents: "740", original_price_in_cents: "3700", discount_pct: 80 },
     reviews: { summary_filtered: { review_count: 621, percent_positive: 99, review_score: 9, review_score_label: "好评如潮" } },
   },
@@ -101,7 +101,7 @@ function defaultSteam(): Record<string, Handler> {
       });
     },
     "api.steampowered.com/IStoreService/GetTagList/v1/": () =>
-      Response.json({ response: { version_hash: "x", tags: [{ tagid: 19, name: "动作" }, { tagid: 21, name: "冒险" }, { tagid: 77, name: "解谜" }] } }),
+      Response.json({ response: { version_hash: "x", tags: [{ tagid: 19, name: "动作" }, { tagid: 21, name: "冒险" }, { tagid: 77, name: "解谜" }, { tagid: 4182, name: "单人" }] } }),
     "steamcommunity.com/openid/login": () => new Response("ns:http://specs.openid.net/auth/2.0\nis_valid:true\n"),
     "api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/": () =>
       Response.json({
@@ -467,7 +467,7 @@ describe("debug probe", () => {
     const { env } = makeEnv();
     expect((await call(env, "/debug/items?appids=620")).status).toBe(404);
     const body = await (await call(env, "/debug/items?appids=620,999", { headers: { authorization: "Bearer debug-secret" } })).json();
-    expect(body.items[0]).toMatchObject({ appid: 620, tags: ["动作", "冒险", "解谜"], price: { final: 740 } });
+    expect(body.items[0]).toMatchObject({ appid: 620, tags: ["单人", "动作", "冒险", "解谜"], price: { final: 740 } });
     expect(body.items[1]).toMatchObject({ appid: 999, ok: false });
   });
 

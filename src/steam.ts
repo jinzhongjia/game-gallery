@@ -327,7 +327,7 @@ export function parseStoreItems(json: unknown, cc: string): StoreItem[] {
       hero_image: asset("library_hero"),
       developers: creatorNames(info.developers),
       publishers: creatorNames(info.publishers),
-      tagids: tags.slice(0, 8),
+      tagids: tags.slice(0, 12),
       release_year: relSec > 0 ? new Date(relSec * 1000).getUTCFullYear() : null,
       short_desc:
         typeof info.short_description === "string" ? plainText(info.short_description).slice(0, 600) || null : null,
@@ -368,7 +368,7 @@ export async function fetchStoreItems(key: string, appids: number[], cc: string,
       include_release: true,
       include_basic_info: true,
       include_reviews: true,
-      include_tag_count: 5,
+      include_tag_count: 12,
     },
   };
   const u = new URL("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/");

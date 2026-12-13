@@ -212,9 +212,35 @@ export function recordFromDetails(d: AppDetails): AppRecord {
   return { ...d, cover_image: null, hero_image: null };
 }
 
-/** 批量接口只给标签 id，类型取权重最高的前三个标签的名字 */
+/**
+ * 不算“类型”的标签：玩法人数、视角、收费方式、配乐、手柄这类功能标签，和几个纯氛围标签。
+ * 实测 Portal 2 排在最前的是「单人」、TF2 是「免费开玩」，直接拿来当类型不对
+ */
+const NOT_GENRE_TAGS = new Set([
+  4182, // 单人
+  3859, // 多人
+  113, // 免费开玩
+  3839, // 第一人称
+  1697, // 第三人称
+  1685, // 合作
+  3843, // 在线合作
+  3841, // 本地合作
+  7368, // 本地多人
+  1775, // 玩家对战
+  493, // 抢先体验
+  1756, // 出色的配乐
+  7481, // 控制器
+  5923, // 黑色幽默
+  4166, // 氛围
+]);
+
+/** 批量接口只给标签 id，类型取排在前面、不是功能标签的三个标签的名字 */
 export function recordFromItem(it: StoreItem, tagNames: Map<number, string>): AppRecord {
-  const genres = it.tagids.map((id) => tagNames.get(id)).filter((x): x is string => !!x).slice(0, 3);
+  const genres = it.tagids
+    .filter((id) => !NOT_GENRE_TAGS.has(id))
+    .map((id) => tagNames.get(id))
+    .filter((x): x is string => !!x)
+    .slice(0, 3);
   return { ...it, genres: genres.length ? genres : null };
 }
 
