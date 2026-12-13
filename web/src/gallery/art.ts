@@ -128,69 +128,26 @@ export function cartLabel(g: Game) {
   const W = 360, H = 300, c = cvs(W, H), x = ctx(c);
   x.save(); rr(x, 0, 0, W, H, 18); x.clip(); art(x, g, W, H); coverText(x, g, W, H, 22); x.restore(); return c;
 }
-/* 光盘正面：像激光刻在镜面金属上。比例照真盘来：中孔 0.134（几何体上挖的），透明塑料区到 0.25，镜面环到 0.31，外面是刻图区
-   出三张图：map 是颜色（亮处是镜面银，暗处是刻蚀过的灰），orm 的绿通道是粗糙度、蓝通道是金属度，另有一张全部光盘共用的拉丝方向图 */
-const HUB = .25, MIRROR = .31, DS = 512;
+/* 光盘印刷面：比例照真盘来。中孔 0.134（几何体上挖的），透明塑料区到 0.25，镜面环到 0.31，外面才是印刷区 */
+const HUB = .25, MIRROR = .31;
 export function discFace(g: Game) {
-  const S = DS, C = S / 2, map = cvs(S, S), orm = cvs(S, S), x = ctx(map), o = ctx(orm);
-  /* 先排好一张彩色的版面，再转成刻图的明暗 */
-  const lay = cvs(S, S), lx = ctx(lay); lx.save(); lx.beginPath(); lx.arc(C, C, C, 0, 7); lx.clip(); discPrint(lx, g, S, C); lx.restore();
-  let L: Float32Array | null = null;
-  try { L = levels(lx.getImageData(0, 0, S, S).data) } catch { L = null }
-  if (L) {
-    const md = x.createImageData(S, S), od = o.createImageData(S, S), M = md.data, O = od.data;
-    const G = grooves();
-    for (let i = 0; i < S * S; i++) {
-      const k = i * 4, groove = G[i]!, l = L[i]!, e = 1 - l;
-      const v = 58 + l * 172 + (groove - .5) * 10 * e;
-      M[k] = v * .97; M[k + 1] = v * .985; M[k + 2] = v; M[k + 3] = 255;
-      O[k] = 255; O[k + 1] = (.14 + e * .3 + groove * .05 * e) * 255; O[k + 2] = 255; O[k + 3] = 255;
-    }
-    x.putImageData(md, 0, 0); o.putImageData(od, 0, 0);
-  } else { x.drawImage(lay, 0, 0); o.fillStyle = "rgb(255,90,40)"; o.fillRect(0, 0, S, S) }
-  /* 镜面环 */
+  const S = 512, C = S / 2, c = cvs(S, S), x = ctx(c);
+  x.save(); x.beginPath(); x.arc(C, C, C, 0, 7); x.clip();
+  discPrint(x, g, S, C);
+  /* 镜面环：亮银色，带几圈细纹 */
   let gr = x.createRadialGradient(C, C, C * HUB, C, C, C * MIRROR);
-  gr.addColorStop(0, "#9aa0a8"); gr.addColorStop(.35, "#eef0f3"); gr.addColorStop(.7, "#c3c8cf"); gr.addColorStop(1, "#dde0e4");
+  gr.addColorStop(0, "#8d939b"); gr.addColorStop(.35, "#e9ecf0"); gr.addColorStop(.7, "#b5bbc3"); gr.addColorStop(1, "#d6dadf");
   x.fillStyle = gr; x.beginPath(); x.arc(C, C, C * MIRROR, 0, 7); x.fill();
-  o.fillStyle = "rgb(255,26,255)"; o.beginPath(); o.arc(C, C, C * MIRROR, 0, 7); o.fill();
-  /* 透明塑料区：烟灰色、不是金属、很光滑 */
+  /* 透明塑料区：看起来是烟灰色的透明片，压着几圈同心纹 */
   gr = x.createRadialGradient(C, C, C * .13, C, C, C * HUB);
   gr.addColorStop(0, "#3a3e45"); gr.addColorStop(.8, "#4b5058"); gr.addColorStop(1, "#5d636c");
   x.fillStyle = gr; x.beginPath(); x.arc(C, C, C * HUB, 0, 7); x.fill();
-  o.fillStyle = "rgb(255,20,0)"; o.beginPath(); o.arc(C, C, C * HUB, 0, 7); o.fill();
   x.lineWidth = 1;
   for (const [r, a] of [[.16, .22], [.19, .12], [.215, .18], [HUB, .35], [MIRROR, .28]] as const) { x.strokeStyle = `rgba(255,255,255,${a})`; x.beginPath(); x.arc(C, C, C * r, 0, 7); x.stroke() }
   x.strokeStyle = "rgba(0,0,0,.35)"; x.lineWidth = 2; x.beginPath(); x.arc(C, C, C * MIRROR + 1, 0, 7); x.stroke();
-  /* 外缘一圈镜面窄边 */
-  x.strokeStyle = "#e6e9ed"; x.lineWidth = 5; x.beginPath(); x.arc(C, C, C - 2.5, 0, 7); x.stroke();
-  o.strokeStyle = "rgb(255,26,255)"; o.lineWidth = 5; o.beginPath(); o.arc(C, C, C - 2.5, 0, 7); o.stroke();
-  return { map, orm };
-}
-/* 刻线：极细的同心纹，让刻过的地方有一点纹理而不是一片死灰。每张盘都一样，算一次就好 */
-let grooveTab: Float32Array | null = null;
-function grooves() {
-  if (grooveTab) return grooveTab;
-  const S = DS, C = S / 2, t = new Float32Array(S * S);
-  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) t[py * S + px] = .5 + .5 * Math.sin(Math.hypot(px + .5 - C, py + .5 - C) * 1.9);
-  return (grooveTab = t);
-}
-/* 彩色版面转成 0~1 的明暗：按亮度排序取 3% 和 97% 拉开对比，再稍微提亮中间调 */
-function levels(d: Uint8ClampedArray) {
-  const n = d.length / 4, L = new Float32Array(n), hist = new Uint32Array(256);
-  for (let i = 0; i < n; i++) { const y = .2126 * d[i * 4]! + .7152 * d[i * 4 + 1]! + .0722 * d[i * 4 + 2]!; L[i] = y; hist[y | 0]!++ }
-  const at = (q: number) => { let s = 0; for (let v = 0; v < 256; v++) { s += hist[v]!; if (s >= n * q) return v } return 255 };
-  const lo = at(.03), hi = Math.max(lo + 24, at(.97));
-  for (let i = 0; i < n; i++) L[i] = Math.pow(Math.min(1, Math.max(0, (L[i]! - lo) / (hi - lo))), .85);
-  return L;
-}
-/* 拉丝方向：每个点都沿着同心圆走，真光盘那道放射状的高光就是这么来的。红绿是方向，蓝是强度 */
-export function discAniso() {
-  const S = 256, C = S / 2, c = cvs(S, S), x = ctx(c), id = x.createImageData(S, S), d = id.data;
-  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
-    const du = (px + .5) / S - .5, dv = .5 - (py + .5) / S, r = Math.hypot(du, dv) * 2, k = (py * S + px) * 4, m = Math.hypot(du, dv) || 1;
-    d[k] = (-dv / m + 1) * 127.5; d[k + 1] = (du / m + 1) * 127.5; d[k + 2] = r < HUB ? 0 : 255; d[k + 3] = 255;
-  }
-  x.putImageData(id, 0, 0); return c;
+  /* 外缘一圈很细的透明边 */
+  x.strokeStyle = "rgba(225,230,236,.55)"; x.lineWidth = 4; x.beginPath(); x.arc(C, C, C - 2, 0, 7); x.stroke();
+  x.restore(); return c;
 }
 function discPrint(x: Ctx, g: Game, S: number, C: number) {
   /* 底图：宣传大图（不带字）> 模糊的封面 > 生成图 */

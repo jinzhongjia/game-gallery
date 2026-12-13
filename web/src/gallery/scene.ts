@@ -138,8 +138,6 @@ export class Gallery {
     const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 1); return t;
   }
-  /* 粗糙度、方向这类数据图不能按颜色解码 */
-  private dataTex(cv: HTMLCanvasElement) { const t = new T.CanvasTexture(cv); t.colorSpace = T.NoColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 1); return t }
   private M<X extends T.Material>(key: string, fn: () => X): X { let m = this.mats.get(key); if (!m) { m = fn(); this.mats.set(key, m) } return m as X }
   private makeEnv() {
     const pm = new T.PMREMGenerator(this.renderer), sc = new T.Scene();
@@ -163,18 +161,7 @@ export class Gallery {
     const bk = new T.Mesh(geo.cartBack, this.M("cartBack", () => mStd({ map: this.tex(A.plainBack("cart")), roughness: .7 }))); bk.rotation.y = PI; bk.position.set(0, D.h / 2 + .08, -D.t / 2 - .0015); o.add(bk);
     it.back.cart = bk; return o;
   }
-  /* 光盘正面：金属镜面上的刻图，随角度泛彩虹（薄膜干涉），沿同心圆拉丝 */
-  private discFrontMat(g: Game) {
-    return this.M("df" + g.i, () => {
-      const f = A.discFace(g), orm = this.dataTex(f.orm);
-      return mPhy({
-        map: this.tex(f.map), roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, envMapIntensity: 1.5,
-        iridescence: .6, iridescenceIOR: 1.35, iridescenceThicknessRange: [160, 520],
-        anisotropy: .6, anisotropyMap: this.M("discAniso", () => new T.MeshBasicMaterial({ map: this.dataTex(A.discAniso()) })).map,
-        clearcoat: .4, clearcoatRoughness: .06,
-      });
-    });
-  }
+  private discFrontMat(g: Game) { return this.M("df" + g.i, () => mPhy({ map: this.tex(A.discFace(g)), roughness: .32, metalness: .12, clearcoat: .7, clearcoatRoughness: .12 })) }
   private discMesh(front: T.Material) {
     const D = SK.disc, R = .56, t = D.t, o = new T.Group(), geo = this.geo;
     if (!geo.discF) { geo.discF = new T.RingGeometry(.075, R, 96, 1); geo.discE = new T.CylinderGeometry(R, R, t, 96, 1, true).rotateX(PI / 2); geo.discH = new T.CylinderGeometry(.075, .075, t, 32, 1, true).rotateX(PI / 2); geo.stand = new T.BoxGeometry(.34, .07, .15) }
@@ -250,7 +237,7 @@ export class Gallery {
     const df = this.mats.get("df" + g.i) as T.MeshPhysicalMaterial | undefined; this.mats.delete("df" + g.i);
     const it = this.items[g.i]; if (!it) return;
     for (const b of Object.values(it.body)) { it.grp.remove(b); this.disposeTree(b) }
-    if (df) { if (df.map) df.map.dispose(); if (df.roughnessMap) df.roughnessMap.dispose(); df.dispose() }
+    if (df) { if (df.map) df.map.dispose(); df.dispose() }
     if (it.mir) { this.scene.remove(it.mir); it.mir = null }
     it.body = {}; it.back = {}; it.pairs = []; it.mirSkin = null; it.stand = null; it.lid = null; it.caseDisc = null; this.hideIt(it);
   }
