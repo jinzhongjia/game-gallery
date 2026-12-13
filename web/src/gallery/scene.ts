@@ -30,7 +30,7 @@ interface Pose { p: T.Vector3; q: T.Quaternion; s: number; vis: boolean; mir: bo
 interface Item {
   g: Game; grp: T.Group; body: Partial<Record<Skin, T.Group>>; p: T.Vector3; q: T.Quaternion; s: number; vis: boolean;
   mir: T.Group | null; mirSkin: Skin | null; pairs: [T.Object3D, T.Object3D][]; shp: Shadow; sh: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>;
-  back: { cart?: T.Mesh; case?: T.Mesh; cartDone?: boolean; caseDone?: boolean }; stand: T.Mesh | null; lid: T.Group | null; caseDisc: T.MeshPhysicalMaterial | null;
+  back: { cart?: T.Mesh; case?: T.Mesh; disc?: T.Mesh; cartDone?: boolean; caseDone?: boolean; discDone?: boolean }; stand: T.Mesh | null; lid: T.Group | null; caseDisc: T.MeshPhysicalMaterial | null;
 }
 
 function rrShape(w: number, h: number, r: number, ch?: number) {
@@ -117,7 +117,7 @@ export class Gallery {
     const it = this.items[this.F[this.cur]!]; if (it && it.mirSkin !== this.skin) this.ensureBody(it);
     Object.assign(this, { insp: true, rx: 0, ry: 0, sw: 0, amp: 0, lastRot: -9, open: 0, openGoal: 0, goal: Math.round(this.pos) });
     if (it) this.ensureBack(it);
-    this.ev.onInspect(true); this.ev.onOpen(false); this.ev.onHint("拖动转一转 · 点空白处放回去", 3500);
+    this.ev.onInspect(true); this.ev.onOpen(false); this.ev.onHint(this.skin === "disc" ? "拖动转一转，翻过来看数据面上的刻图 · 点空白处放回去" : "拖动转一转 · 点空白处放回去", 3500);
     clearTimeout(this.openT); if (this.skin === "case") this.openT = window.setTimeout(() => { if (this.insp && this.skin === "case") this.setOpen(true) }, 650);
   }
   exitInspect() { if (!this.insp) return; this.insp = false; clearTimeout(this.openT); this.openGoal = 0; this.ev.onInspect(false) }
@@ -138,6 +138,8 @@ export class Gallery {
     const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 1); return t;
   }
+  /* 粗糙度、方向这类数据图不能按颜色解码 */
+  private dataTex(cv: HTMLCanvasElement) { const t = new T.CanvasTexture(cv); t.colorSpace = T.NoColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 1); return t }
   private M<X extends T.Material>(key: string, fn: () => X): X { let m = this.mats.get(key); if (!m) { m = fn(); this.mats.set(key, m) } return m as X }
   private makeEnv() {
     const pm = new T.PMREMGenerator(this.renderer), sc = new T.Scene();
@@ -162,18 +164,26 @@ export class Gallery {
     it.back.cart = bk; return o;
   }
   private discFrontMat(g: Game) { return this.M("df" + g.i, () => mPhy({ map: this.tex(A.discFace(g)), roughness: .32, metalness: .12, clearcoat: .7, clearcoatRoughness: .12 })) }
+  /* 光盘背面（数据面）：彩虹镜面，沿同心圆拉丝出放射高光，随角度泛一点彩 */
+  private dataSideMat(map: T.Texture, rough: T.Texture | null) {
+    return mPhy({
+      map, roughnessMap: rough, roughness: rough ? 1 : .14, metalness: 1, envMapIntensity: 1.6,
+      anisotropy: .55, anisotropyMap: this.M("discAniso", () => new T.MeshBasicMaterial({ map: this.dataTex(A.discAniso()) })).map,
+      iridescence: .35, iridescenceIOR: 1.3, iridescenceThicknessRange: [220, 480],
+    });
+  }
   private discMesh(front: T.Material) {
     const D = SK.disc, R = .56, t = D.t, o = new T.Group(), geo = this.geo;
     if (!geo.discF) { geo.discF = new T.RingGeometry(.075, R, 96, 1); geo.discE = new T.CylinderGeometry(R, R, t, 96, 1, true).rotateX(PI / 2); geo.discH = new T.CylinderGeometry(.075, .075, t, 32, 1, true).rotateX(PI / 2); geo.stand = new T.BoxGeometry(.34, .07, .15) }
     const f = new T.Mesh(geo.discF, front); f.position.z = t / 2; o.add(f);
-    const b = new T.Mesh(geo.discF, this.M("rainbow", () => mPhy({ map: this.tex(A.rainbowArt()), metalness: 1, roughness: .16, envMapIntensity: 1.6 }))); b.rotation.y = PI; b.position.z = -t / 2; o.add(b);
+    const b = new T.Mesh(geo.discF, this.M("rainbow", () => this.dataSideMat(this.tex(A.rainbowArt()), null))); b.rotation.y = PI; b.position.z = -t / 2; o.add(b); o.userData.back = b;
     o.add(new T.Mesh(geo.discE, this.M("discEdge", () => mStd({ color: lin("#c9cdd3"), metalness: .8, roughness: .35 }))));
     o.add(new T.Mesh(geo.discH, this.M("discHole", () => mStd({ color: lin("#aab0b8"), metalness: .6, roughness: .4, side: T.DoubleSide }))));
     return o;
   }
   /* 裸光盘：竖着插在透明小底座上 */
   private buildDisc(it: Item) {
-    const o = new T.Group(), disk = this.discMesh(this.discFrontMat(it.g)); disk.position.y = .05 + .56; o.add(disk);
+    const o = new T.Group(), disk = this.discMesh(this.discFrontMat(it.g)); disk.position.y = .05 + .56; o.add(disk); it.back.disc = disk.userData.back as T.Mesh;
     const st = new T.Mesh(this.geo.stand, this.M("stand", () => mPhy({ color: 0xffffff, transparent: true, opacity: .2, roughness: .06, clearcoat: 1, envMapIntensity: 1.4, depthWrite: false })));
     st.position.y = .035; st.renderOrder = 2; o.add(st); it.stand = st; return o;
   }
@@ -203,6 +213,9 @@ export class Gallery {
       it.back.case.material = mPhy({ map: this.tex(A.backArt(g, "case")), roughness: .35, clearcoat: .8, clearcoatRoughness: .2 });
       it.caseDisc.map = this.discFrontMat(g).map; it.caseDisc.needsUpdate = true; it.back.caseDone = true;
     }
+    if (this.skin === "disc" && it.back.disc && !it.back.discDone) {
+      const d = A.discDataSide(g); it.back.disc.material = this.dataSideMat(this.tex(d.map), this.dataTex(d.rough)); it.back.discDone = true;
+    }
   }
   private body(it: Item, skin: Skin) {
     let b = it.body[skin];
@@ -223,6 +236,7 @@ export class Gallery {
     const b = this.body(it, this.skin);
     for (const [k, v] of Object.entries(it.body)) v.visible = k === this.skin;
     this.makeMirror(it, b); it.mirSkin = this.skin;
+    if (this.insp && this.items[this.F[this.cur]!] === it) this.ensureBack(it);
     loadImg(it.g, g => { this.invalidate(g); this.ev.onImage(g) });
     if (this.skin === "disc") loadDiscArt(it.g, g => { this.invalidate(g); this.ev.onImage(g) });
   }
@@ -230,7 +244,10 @@ export class Gallery {
     const keep = new Set<unknown>(this.mats.values()); for (const m of this.mats.values()) keep.add((m as T.MeshStandardMaterial).map);
     o.traverse(n => {
       const ms = (n as T.Mesh).material ? ([] as T.Material[]).concat((n as T.Mesh).material as T.Material) : [];
-      for (const mt of ms) { if (keep.has(mt)) continue; const map = (mt as T.MeshStandardMaterial).map; if (map && !keep.has(map)) map.dispose(); mt.dispose() }
+      for (const mt of ms) {
+        if (keep.has(mt)) continue; const sm = mt as T.MeshStandardMaterial;
+        for (const t of [sm.map, sm.roughnessMap]) if (t && !keep.has(t)) t.dispose(); mt.dispose();
+      }
     });
   }
   private release(g: Game) {

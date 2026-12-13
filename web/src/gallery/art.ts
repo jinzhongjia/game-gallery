@@ -242,6 +242,50 @@ export function rainbowArt() {
   for (let r = C * .38; r < C * .97; r += 3) { x.beginPath(); x.arc(C, C, r, 0, 7); x.stroke() }
   return c;
 }
+/* 光盘背面（数据面）的拉丝方向：每个点都沿着同心圆走，真光盘那道放射状的彩虹高光就是这么来的。红绿是方向，蓝是强度 */
+export function discAniso() {
+  const S = 256, C = S / 2, c = cvs(S, S), x = ctx(c), id = x.createImageData(S, S), d = id.data;
+  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+    const du = (px + .5) / S - .5, dv = .5 - (py + .5) / S, r = Math.hypot(du, dv) * 2, k = (py * S + px) * 4, m = Math.hypot(du, dv) || 1;
+    d[k] = (-dv / m + 1) * 127.5; d[k + 1] = (du / m + 1) * 127.5; d[k + 2] = r < .36 ? 0 : 255; d[k + 3] = 255;
+  }
+  x.putImageData(id, 0, 0); return c;
+}
+/* 数据面刻图：像有些游戏盘在彩虹面上烧出图案那样。用正面同一张版面，在数据区（0.38~0.96）里
+   烧过的地方变暗、变哑，没烧的地方还是彩虹镜面。出两张图：map 是颜色，rough 是粗糙度（灰度） */
+let rainbowCv: HTMLCanvasElement | null = null;
+export function discDataSide(g: Game) {
+  const S = 512, C = S / 2, map = cvs(S, S), rough = cvs(S, S), x = ctx(map), o = ctx(rough);
+  rainbowCv ??= rainbowArt(); x.drawImage(rainbowCv, 0, 0);
+  const lay = cvs(S, S), lx = ctx(lay); lx.save(); lx.beginPath(); lx.arc(C, C, C, 0, 7); lx.clip(); discPrint(lx, g, S, C); lx.restore();
+  try {
+    const L = levels(lx.getImageData(0, 0, S, S).data), md = x.getImageData(0, 0, S, S), M = md.data, od = o.createImageData(S, S), O = od.data;
+    const ss = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) };
+    for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+      const i = py * S + px, k = i * 4, r = Math.hypot(px + .5 - C, py + .5 - C) / C;
+      const zone = ss(.375, .395, r) * (1 - ss(.945, .96, r)), burn = (1 - L[i]!) * zone;
+      /* 烧过的地方：反光变弱，颜色偏一点暖灰，彩虹也跟着淡 */
+      const keep = 1 - burn * .82;
+      M[k] = M[k]! * keep + burn * 30; M[k + 1] = M[k + 1]! * keep + burn * 25; M[k + 2] = M[k + 2]! * keep + burn * 27;
+      O[k] = O[k + 1] = O[k + 2] = (.13 + burn * .4) * 255; O[k + 3] = 255;
+    }
+    x.putImageData(md, 0, 0); o.putImageData(od, 0, 0);
+  } catch {
+    /* 读不了像素时退一步：直接把版面压暗叠上去 */
+    x.save(); x.globalCompositeOperation = "multiply"; x.globalAlpha = .55; x.drawImage(lay, 0, 0); x.restore();
+    o.fillStyle = "rgb(46,46,46)"; o.fillRect(0, 0, S, S);
+  }
+  return { map, rough };
+}
+/* 彩色版面转成 0~1 的明暗：取 3% 和 97% 拉开对比，再稍微提亮中间调 */
+function levels(d: Uint8ClampedArray) {
+  const n = d.length / 4, L = new Float32Array(n), hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) { const y = .2126 * d[i * 4]! + .7152 * d[i * 4 + 1]! + .0722 * d[i * 4 + 2]!; L[i] = y; hist[y | 0]!++ }
+  const at = (q: number) => { let s = 0; for (let v = 0; v < 256; v++) { s += hist[v]!; if (s >= n * q) return v } return 255 };
+  const lo = at(.03), hi = Math.max(lo + 24, at(.97));
+  for (let i = 0; i < n; i++) L[i] = Math.pow(Math.min(1, Math.max(0, (L[i]! - lo) / (hi - lo))), .85);
+  return L;
+}
 export function silverArt() {
   const S = 256, C = S / 2, c = cvs(S, S), x = ctx(c), g = x.createRadialGradient(C, C, 0, C, C, C);
   g.addColorStop(0, "#aab0b8"); g.addColorStop(.4, "#dfe2e6"); g.addColorStop(1, "#c7ccd2"); x.fillStyle = g; x.fillRect(0, 0, S, S); return c;
