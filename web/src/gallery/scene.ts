@@ -12,7 +12,6 @@ export interface GalleryEvents {
   onCur(cur: number): void;
   onInspect(on: boolean): void;
   onOpen(open: boolean): void;
-  onHint(text: string | null, ms?: number): void;
   onImage(g: Game): void;
   onLost(): void;
 }
@@ -102,7 +101,6 @@ export class Gallery {
   setSkin(v: Skin) { if (v === this.skin) return; this.exitInspect(); this.skin = v; for (const it of this.items) { for (const b of Object.values(it.body)) b.visible = false; if (it.mir) it.mir.visible = false; it.mirSkin = null; it.vis = false } }
   setLayout(v: Lay) {
     if (v === this.lay) return; this.exitInspect(); const c = this.cur; this.lay = v; this.pos = this.goal = c; this.cur = c;
-    this.ev.onHint(v === "domino" ? "左右拖动，像翻唱片一样一片片翻过去" : v === "ring" ? "左右拖动转圈" : "左右拖动浏览 · 点中间那款拿近看", 4000);
   }
   goTo(j: number) {
     const n = this.F.length; if (!n) return;
@@ -110,15 +108,14 @@ export class Gallery {
   }
   step(s: number) {
     if (!this.F.length) return; if (this.insp) this.exitInspect();
-    let g = Math.round(this.goal) + s; if (this.lay !== "ring") g = clamp(g, 0, this.F.length - 1); this.goal = g; this.ev.onHint(null);
+    let g = Math.round(this.goal) + s; if (this.lay !== "ring") g = clamp(g, 0, this.F.length - 1); this.goal = g;
   }
   enterInspect() {
     if (!this.F.length || this.insp) return;
     const it = this.items[this.F[this.cur]!]; if (it && it.mirSkin !== this.skin) this.ensureBody(it);
     Object.assign(this, { insp: true, rx: 0, ry: 0, sw: 0, amp: 0, lastRot: -9, open: 0, openGoal: 0, goal: Math.round(this.pos) });
     if (it) this.ensureBack(it);
-    // 不弹提示：下面的按钮已经说明能做什么（翻面、查看详情、放回去）
-    this.ryTo = null; this.ev.onInspect(true); this.ev.onOpen(false); this.ev.onHint(null);
+    this.ryTo = null; this.ev.onInspect(true); this.ev.onOpen(false);
     clearTimeout(this.openT); if (this.skin === "case") this.openT = window.setTimeout(() => { if (this.insp && this.skin === "case") this.setOpen(true) }, 650);
   }
   exitInspect() { if (!this.insp) return; this.insp = false; clearTimeout(this.openT); this.openGoal = 0; this.ev.onInspect(false) }
@@ -394,7 +391,7 @@ export class Gallery {
     if (!d.on) {
       const tx = e.clientX - d.x, ty = e.clientY - d.y; if (Math.hypot(tx, ty) < 7) return; d.ax = Math.abs(tx) >= Math.abs(ty) ? "x" : "y";
       if (!this.insp && d.ax === "y") { d.down = false; return }
-      d.on = true; this.canvas.classList.add("grab"); this.ev.onHint(null);
+      d.on = true; this.canvas.classList.add("grab");
     }
     if (this.insp) { this.ryTo = null; this.ry += dx * .011; this.rx = clamp(this.rx + dy * .007, -1, 1); this.lastRot = performance.now() / 1000; return }
     this.pos -= dx / this.pxu(); if (this.lay !== "ring") this.pos = clamp(this.pos, -.45, this.F.length - .55);
@@ -409,7 +406,7 @@ export class Gallery {
   }
   private tap(j: number) {
     if (this.insp) { if (j === this.cur) { if (this.skin === "case") this.setOpen(!this.openGoal) } else this.exitInspect(); return }
-    if (j < 0) return; this.ev.onHint(null);
+    if (j < 0) return;
     if (j === this.cur && Math.abs(this.pos - this.goal) < .3) this.enterInspect(); else this.goTo(j);
   }
 }

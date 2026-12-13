@@ -30,13 +30,6 @@ export const [gl, setGl] = createSignal<Gallery | null>(null);
 export const [glState, setGlState] = createSignal<"wait" | "on" | "off">("wait");
 export const [insp, setInsp] = createSignal(false);
 export const [lidOpen, setLidOpen] = createSignal(false);
-export const [hint, setHint] = createSignal<{ text: string; on: boolean }>({ text: "左右拖动浏览 · 点中间那款拿近看", on: true });
-let hintT = 0;
-export function showHint(text: string | null, ms = 6000) {
-  clearTimeout(hintT);
-  if (text === null) { setHint(h => ({ ...h, on: false })); return }
-  setHint({ text, on: true }); hintT = window.setTimeout(() => setHint(h => ({ ...h, on: false })), ms);
-}
 
 export const [detailGi, setDetailGi] = createSignal(-1);
 export const [shareOpen, setShareOpen] = createSignal(false);

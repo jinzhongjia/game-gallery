@@ -39,7 +39,6 @@ export function Stage() {
       onCur: c => st.setCur(c),
       onInspect: on => st.setInsp(on),
       onOpen: v => st.setLidOpen(v),
-      onHint: (t, ms) => st.showHint(t, ms),
       onImage: g => { if (g === st.curGame()) setGlow(g); st.bump() },
       onLost: () => st.toast("3D 画面中断了，刷新一下就好"),
     });
@@ -49,7 +48,6 @@ export function Stage() {
     const resize = () => gal.resize(stage.clientWidth, stage.clientHeight);
     resize(); window.addEventListener("resize", resize);
     const ro = window.ResizeObserver ? new ResizeObserver(resize) : null; ro?.observe(stage);
-    st.showHint("左右拖动浏览 · 点中间那款拿近看", 6000);
     onCleanup(() => { window.removeEventListener("resize", resize); ro?.disconnect(); gal.dispose(); st.setGl(null) });
   });
   const onKey = (e: KeyboardEvent) => {
@@ -70,7 +68,6 @@ export function Stage() {
           <div class="empty" id="empty">{st.games.length ? "这个筛选下没有游戏" : "你的游戏库里还没有游戏"}</div>
         </Show>
         <Show when={!off()}>
-          <div class="tip" id="tip" role="status" classList={{ off: !st.hint().on }}>{st.hint().text}</div>
           <button class="nav prev" id="prev" aria-label="上一款" onClick={() => st.gl()?.step(-1)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
           <button class="nav next" id="next" aria-label="下一款" onClick={() => st.gl()?.step(1)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
           <div class="pill lay" id="lay" role="group" aria-label="摆放方式">
