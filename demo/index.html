@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>游戏陈列馆演示</title>
+<meta name="claude:search" content="一个用示例数据做的 3D 游戏收藏陈列演示网站。Steam 游戏库里的每款游戏被做成实体卡带、裸光盘或光盘盒，可以按横排、环形、多米诺三种方式摆放，左右拖动浏览，点中间那款拿到眼前转着看，光盘盒会打开露出里面的光盘。每款游戏有详情页，显示价格折扣、好评率、Metacritic、游玩时长、成就进度、简介和开发商，还能生成带陈列画面的分享图片。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Cinzel:wght@700&family=DM+Serif+Display&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--ink:#f2f2f3;--mute:#8e929b;--faint:#5f636c;--line:rgba(255,255,255,.09);--glass:rgba(26,27,32,.7);
+--good:#7ad7a2;--mid:#e8c46e;--bad:#ff8a7a;--sale:#ff8a7a;--ui:Inter,"Noto Sans SC",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--ui);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid rgba(255,255,255,.65);outline-offset:2px}
+[hidden]{display:none!important}
+.app{max-width:980px;margin:0 auto;padding:14px 0 36px}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px}
+.id{display:flex;align-items:center;gap:11px}
+.ava{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;background:linear-gradient(140deg,#3b3e46,#1b1c21);box-shadow:inset 0 0 0 1px var(--line)}
+.id h1{margin:0;font-size:15px;font-weight:600;line-height:1.3}
+.id p{margin:0;font-size:12px;color:var(--mute)}
+.acts{display:flex;align-items:center;gap:8px}
+.sel{position:relative;display:block}
+.sel select{appearance:none;-webkit-appearance:none;background:transparent;border:0;box-shadow:inset 0 0 0 1px var(--line);border-radius:999px;padding:7px 30px 7px 14px;font-size:13px;cursor:pointer}
+.sel::after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;border:solid var(--mute);border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.sel option{background:#17181c;color:var(--ink)}
+.icon{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line);transition:background .2s}
+.icon:hover{background:rgba(255,255,255,.06)}
+.icon svg{width:16px;height:16px}
+
+.tabs{display:flex;justify-content:center;margin-top:18px}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px var(--line)}
+.seg button{padding:6px 17px;border-radius:999px;font-size:13px;color:var(--mute);transition:background .25s,color .25s}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0c0d10;font-weight:500}
+
+.stage{position:relative;height:clamp(360px,60vh,580px);margin-top:4px;outline:none}
+#gl{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#gl.grab{cursor:grabbing}
+.stage.insp #gl{touch-action:none}
+.hint{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:12px;color:var(--mute);white-space:nowrap;transition:opacity .6s;pointer-events:none}
+.hint.off{opacity:0}
+.pill{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 0 0 1px var(--line);transition:opacity .3s}
+.lay button{display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12px;color:var(--mute);transition:background .25s,color .25s}
+.lay button svg{width:16px;height:16px;flex:none}
+.lay button[aria-pressed=true]{background:rgba(255,255,255,.13);color:var(--ink)}
+.stage.insp .lay{opacity:0;pointer-events:none}
+.ibar button{padding:7px 15px;border-radius:999px;font-size:12px;white-space:nowrap}
+.ibar button.pri{background:var(--ink);color:#0c0d10;font-weight:500}
+.nav{position:absolute;top:42%;width:40px;height:40px;border-radius:50%;display:none;place-items:center;background:var(--glass);box-shadow:inset 0 0 0 1px var(--line);opacity:0;transition:opacity .25s}
+.nav svg{width:16px;height:16px}
+.nav.prev{left:18px}.nav.next{right:18px}
+@media (hover:hover) and (min-width:700px){.nav{display:grid}.stage:hover .nav,.nav:focus-visible{opacity:1}}
+.stage.insp .nav{display:none}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
+.nogl{margin:16px 20px 0;font-size:13px;color:var(--mute);text-align:center}
+.gridv{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:16px;padding:18px 20px}
+.gridv button{text-align:left}
+.gridv img{width:100%;aspect-ratio:320/445;border-radius:6px;display:block;box-shadow:0 0 0 1px var(--line)}
+.gridv span{display:block;font-size:12px;margin-top:7px;color:var(--mute);line-height:1.35}
+
+.cap{text-align:center;padding:2px 24px 0}
+.idx{margin:0;font-size:11px;letter-spacing:.22em;color:var(--faint);font-variant-numeric:tabular-nums}
+.cap h2{margin:6px 0 4px;font-size:clamp(22px,5.4vw,28px);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.meta{margin:0;font-size:13px;color:var(--mute)}
+.stats{display:flex;justify-content:center;max-width:420px;margin:20px auto 0}
+.stats>div{flex:1;padding:0 10px}
+.stats>div+div{box-shadow:-1px 0 0 var(--line)}
+.stats dt{font-size:11px;color:var(--faint);letter-spacing:.04em}
+.stats dd{margin:3px 0 0;font-size:17px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats dd small{font-size:11px;margin-left:5px;color:var(--sale);font-weight:600}
+.good{color:var(--good)}.mid{color:var(--mid)}.bad{color:var(--bad)}
+.more{margin-top:22px;padding:10px 22px;border-radius:999px;font-size:13px;box-shadow:inset 0 0 0 1px var(--line);transition:background .2s}
+.more:hover{background:rgba(255,255,255,.06)}
+.foot{max-width:520px;margin:30px auto 0;padding:0 24px;text-align:center;font-size:11px;line-height:1.65;color:var(--faint)}
+
+.page{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;transform:translateY(100%);visibility:hidden;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
+.page.on{transform:none;visibility:visible;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s 0s}
+.dw{max-width:620px;margin:0 auto;padding:0 22px 48px}
+.dtop{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:54px;background:linear-gradient(var(--bg) 72%,rgba(12,13,16,0))}
+.back{font-size:14px;color:var(--mute);padding:8px 0}
+.hero{display:flex;gap:18px;align-items:flex-end;padding:6px 0 26px}
+.hero img{flex:none;width:118px;aspect-ratio:320/445;border-radius:8px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px var(--line)}
+.eyebrow{margin:0;font-size:11px;letter-spacing:.14em;color:var(--faint)}
+.hero h2{margin:6px 0 6px;font-size:26px;line-height:1.15;font-weight:600;letter-spacing:-.01em}
+.dev{margin:0;font-size:13px;color:var(--mute)}
+.sec{padding:22px 0;border-top:1px solid var(--line)}
+.sec h3{margin:0 0 12px;font-size:12px;font-weight:500;color:var(--faint);letter-spacing:.08em}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.now{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+.was{margin-left:10px;color:var(--faint);font-size:14px}
+.off{margin-left:8px;font-size:12px;font-weight:600;color:#0c0d10;background:var(--sale);padding:2px 7px;border-radius:5px;vertical-align:5px}
+.btn{padding:10px 18px;border-radius:999px;background:var(--ink);color:#0c0d10;font-size:13px;font-weight:500}
+.rv{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.rv b{font-size:18px;font-weight:600}
+.rv span{font-size:13px;color:var(--mute)}
+.meter{height:4px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:12px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:4px;background:var(--ink)}
+.mc{margin:14px 0 0;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:10px}
+.mc b{display:inline-grid;place-items:center;min-width:34px;height:26px;padding:0 6px;border-radius:6px;font-size:13px;color:#0c0d10}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media (max-width:480px){.g4{grid-template-columns:repeat(2,1fr);row-gap:16px}}
+.g4 span{display:block;font-size:11px;color:var(--faint)}
+.g4 b{font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}
+.ach{display:flex;align-items:center;gap:12px;margin-top:18px;font-size:12px;color:var(--mute)}
+.ach .meter{flex:1;margin:0}
+.desc{margin:0;font-size:15px;line-height:1.75;color:#d4d6db}
+.info{display:grid;grid-template-columns:auto 1fr;gap:8px 22px;margin:0;font-size:14px}
+.info dt{color:var(--faint)}.info dd{margin:0}
+.src summary{cursor:pointer;font-size:13px;color:var(--mute);list-style:none}
+.src summary::-webkit-details-marker{display:none}
+.src summary::after{content:"+";float:right;color:var(--faint)}
+.src[open] summary::after{content:"−"}
+.src ul{margin:14px 0 0;padding-left:18px;font-size:13px;color:var(--mute);line-height:1.75}
+code{font:12px ui-monospace,Menlo,monospace;color:#c9ccd2;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px;word-break:break-all}
+
+.ov{position:fixed;inset:0;z-index:40;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.ov.on{display:flex}
+.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:#141519;border-radius:20px 20px 0 0;padding:16px 20px 24px;box-shadow:0 0 0 1px var(--line)}
+@media (min-width:620px){.ov{align-items:center}.sheet{border-radius:20px}}
+.sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.sh b{font-weight:600}
+.sh button{font-size:13px;color:var(--mute);padding:6px 0}
+.opts{display:flex;gap:18px;font-size:13px;color:var(--mute);margin-bottom:12px}
+.opts input{accent-color:#f2f2f3}
+#shot img{width:100%;border-radius:12px;display:block}
+.note{font-size:12px;color:var(--faint);margin:12px 0 0}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:var(--ink);color:#0c0d10;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;z-index:50;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.page,.page.on{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="id">
+      <div class="ava" aria-hidden="true">J</div>
+      <div><h1>Jin 的收藏</h1><p id="sub">40 款游戏 · 示例数据</p></div>
+    </div>
+    <div class="acts">
+      <label class="sel"><span hidden>筛选</span><select id="filter" aria-label="筛选">
+        <option value="all">全部</option><option value="played">玩过</option><option value="sealed">没玩过</option><option value="sale">打折中</option>
+      </select></label>
+      <button class="icon" id="share" aria-label="生成分享图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M5 12.5V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6.5"/></svg></button>
+    </div>
+  </header>
+
+  <div class="tabs"><div class="seg" id="skin" role="group" aria-label="实体样式">
+    <button data-v="cart" aria-pressed="true">卡带</button><button data-v="disc" aria-pressed="false">光盘</button><button data-v="case" aria-pressed="false">光盘盒</button>
+  </div></div>
+  <p class="nogl" id="nogl" hidden>这台设备没法显示 3D 画面，先用封面墙看。</p>
+
+  <main class="stage" id="stage" tabindex="0" aria-label="游戏陈列。左右方向键换游戏，回车拿近看，Esc 放回去">
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <div class="gridv" id="gridv" hidden></div>
+    <div class="empty" id="empty" hidden>这个筛选下没有游戏</div>
+    <p class="hint" id="hint">左右拖动浏览 · 点中间那款拿近看</p>
+    <button class="nav prev" id="prev" aria-label="上一款"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="nav next" id="next" aria-label="下一款"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div class="pill lay" id="lay" role="group" aria-label="摆放方式">
+      <button data-v="row" aria-pressed="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2" y="8" width="5" height="9" rx="1" opacity=".55"/><rect x="9.5" y="5.5" width="5" height="13" rx="1"/><rect x="17" y="8" width="5" height="9" rx="1" opacity=".55"/></svg>横排</button>
+      <button data-v="ring" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><ellipse cx="12" cy="13" rx="9" ry="4.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/><rect x="9.5" y="9" width="5" height="9" rx="1"/><rect x="3" y="7.5" width="3" height="6" rx=".8" opacity=".55"/><rect x="18" y="7.5" width="3" height="6" rx=".8" opacity=".55"/></svg>环形</button>
+      <button data-v="domino" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="11" width="3" height="10" rx=".8" transform="rotate(-48 6 21)" opacity=".55"/><rect x="7" y="11" width="3" height="10" rx=".8" transform="rotate(-48 10 21)" opacity=".55"/><rect x="12" y="6" width="3.2" height="13" rx=".8"/><rect x="17" y="8" width="3" height="12" rx=".8" opacity=".55"/></svg>多米诺</button>
+    </div>
+    <div class="pill ibar" id="ibar" hidden>
+      <button id="iOpen" hidden>打开盒子</button><button class="pri" id="iMore">查看详情</button><button id="iBack">放回去</button>
+    </div>
+  </main>
+
+  <section class="cap" id="cap" aria-live="polite">
+    <p class="idx" id="cIdx">01 / 40</p>
+    <h2 id="cTitle">…</h2>
+    <p class="meta" id="cMeta"></p>
+    <dl class="stats">
+      <div><dt>游玩时长</dt><dd id="cHours"></dd></div>
+      <div><dt>价格</dt><dd id="cPrice"></dd></div>
+      <div><dt>好评率</dt><dd id="cRev"></dd></div>
+    </dl>
+    <button class="more" id="cMore">查看详情</button>
+  </section>
+
+  <p class="foot">示例数据：游戏名、开发商和简介按真实游戏写，价格、评分、时长、成就和封面都是演示用的。本站与 Valve 和 Steam 无关。</p>
+</div>
+
+<section class="page" id="detail" aria-label="游戏详情" aria-hidden="true">
+  <div class="dw">
+    <div class="dtop"><button class="back" id="dBack">‹ 返回</button></div>
+    <div class="hero">
+      <img id="dImg" alt="">
+      <div><p class="eyebrow" id="dEyebrow"></p><h2 id="dName"></h2><p class="dev" id="dDev"></p></div>
+    </div>
+    <div class="sec"><h3>商店价格 · 国区</h3>
+      <div class="prow"><div id="dPrice"></div><button class="btn" id="dSteam">在 Steam 商店查看</button></div>
+    </div>
+    <div class="sec"><h3>用户评测</h3>
+      <div class="rv"><b id="dTier"></b><span id="dRevTxt"></span></div>
+      <div class="meter" aria-hidden="true"><i id="dRevBar"></i></div>
+      <p class="mc" id="dMc"></p>
+    </div>
+    <div class="sec"><h3>你的记录</h3>
+      <div class="g4">
+        <div><span>总游玩时长</span><b id="dH"></b></div>
+        <div><span>最近两周</span><b id="dH2"></b></div>
+        <div><span>最近游玩</span><b id="dLast"></b></div>
+        <div><span>成就</span><b id="dAch"></b></div>
+      </div>
+      <div class="ach"><div class="meter" aria-hidden="true"><i id="dAchBar"></i></div><span id="dAchTxt"></span></div>
+    </div>
+    <div class="sec"><h3>简介</h3><p class="desc" id="dDesc"></p></div>
+    <div class="sec"><h3>资料</h3><dl class="info" id="dInfo"></dl></div>
+    <details class="sec src"><summary>这些数据从哪来</summary>
+      <ul>
+        <li>封面、简介、开发商、发行商、类型、发行日期、价格和折扣、Metacritic：商店接口 <code>store.steampowered.com/api/appdetails</code>，按地区参数 <code>cc</code> 取价格，全站共用缓存。</li>
+        <li>评测等级、好评率、评测数：<code>IUserReviewsService/GetAppReviews</code> 的 <code>query_summary</code>。</li>
+        <li>总时长、最近两周、最近游玩：<code>IPlayerService/GetOwnedGames</code> 的 <code>playtime_forever</code>、<code>playtime_2weeks</code>、<code>rtime_last_played</code>。</li>
+        <li>成就进度：<code>ISteamUserStats/GetPlayerAchievements</code> 加 <code>GetSchemaForGame</code>，要求玩家把游戏详情设为公开，打开详情页时才去拉。</li>
+        <li>头像和昵称：<code>ISteamUser/GetPlayerSummaries</code>。</li>
+      </ul>
+    </details>
+    <p class="foot">示例数据，与 Valve 和 Steam 无关。</p>
+  </div>
+</section>
+
+<div class="ov" id="ovShare">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="分享图">
+    <div class="sh"><b>分享图</b><button id="shClose">关闭</button></div>
+    <div class="opts"><label><input type="checkbox" id="oH" checked> 显示游玩时长</label><label><input type="checkbox" id="oV" checked> 显示总价值</label></div>
+    <div id="shot"></div>
+    <p class="note">长按或右键图片保存。真实版本还会生成一个分享链接，别人打开能看到同样的陈列。</p>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+const RAW=[
+["Hades",187,92,92,0,98,93,2020,"动作"],["Hollow Knight",64,48,48,0,98,87,2017,"类银河战士"],["Stardew Valley",212,48,48,0,98,89,2016,"模拟"],
+["Elden Ring",156,298,298,0,92,94,2022,"动作角色扮演"],["Baldur's Gate 3",98,298,298,0,96,96,2023,"角色扮演"],["The Witcher 3",74,38,127,70,96,93,2015,"角色扮演"],
+["Cyberpunk 2077",41,149,298,50,86,86,2020,"角色扮演"],["Celeste",12,70,70,0,97,92,2018,"平台跳跃"],["Slay the Spire",301,80,80,0,97,89,2019,"卡牌"],
+["Outer Wilds",0,70,70,0,95,85,2020,"探索"],["Disco Elysium",0,116,116,0,92,91,2019,"角色扮演"],["Terraria",88,36,36,0,97,83,2011,"沙盒"],
+["Portal 2",15,37,37,0,99,95,2011,"解谜"],["Half-Life 2",9,37,37,0,97,96,2004,"射击"],["Dota 2",1320,0,0,0,81,90,2013,"MOBA"],
+["Counter-Strike 2",640,0,0,0,82,null,2023,"射击"],["Red Dead Redemption 2",0,249,249,0,91,93,2019,"动作冒险"],["Sekiro",3,268,268,0,95,88,2019,"动作"],
+["Monster Hunter: World",233,99,99,0,88,88,2018,"动作"],["Black Myth: Wukong",61,268,268,0,96,82,2024,"动作"],["Hogwarts Legacy",0,74.5,298,75,91,84,2023,"动作冒险"],
+["Dead Cells",37,80,80,0,96,89,2018,"类 Rogue"],["Cuphead",6,50,50,0,96,88,2017,"平台跳跃"],["Valheim",120,70,70,0,93,null,2021,"生存"],
+["It Takes Two",22,198,198,0,95,88,2021,"合作"],["Civilization VI",410,19.9,199,90,87,88,2016,"策略"],["Factorio",540,100,100,0,98,90,2020,"自动化"],
+["RimWorld",260,110,110,0,98,87,2018,"模拟"],["Undertale",8,36,36,0,96,92,2015,"角色扮演"],["Inscryption",0,70,70,0,96,85,2021,"卡牌"],
+["Return of the Obra Dinn",0,70,70,0,96,89,2018,"解谜"],["Death Stranding",0,249,249,0,90,86,2020,"动作冒险"],["Palworld",45,108,108,0,93,null,2024,"生存"],
+["Apex Legends",75,0,0,0,61,null,2020,"射击"],["Ori and the Will of the Wisps",14,78,78,0,97,90,2020,"平台跳跃"],["Hades II",33,108,108,0,95,null,2025,"动作"],
+["Balatro",120,58,58,0,97,90,2024,"卡牌"],["Vampire Survivors",52,24,24,0,97,86,2022,"类 Rogue"],["Sea of Stars",0,116,116,0,88,88,2023,"角色扮演"],["Satisfactory",0,140,140,0,96,null,2024,"自动化"]];
+/* 名字 → [AppID, 开发商, 发行商, 简介] */
+const META={
+"Hades":[1145360,"Supergiant Games","Supergiant Games","扮演冥王之子，一次次从冥界往外杀。每次失败都会带回新的对话和成长。"],
+"Hollow Knight":[367520,"Team Cherry","Team Cherry","在地下的废墟王国里探索和战斗，地图很大，Boss 很难。"],
+"Stardew Valley":[413150,"ConcernedApe","ConcernedApe","接手爷爷留下的农场，种地、钓鱼、交朋友，过慢节奏的小镇生活。"],
+"Elden Ring":[1245620,"FromSoftware","Bandai Namco Entertainment","开放世界的魂系动作角色扮演，在交界地自由探索，挑战强敌。"],
+"Baldur's Gate 3":[1086940,"Larian Studios","Larian Studios","按龙与地下城规则来的回合制角色扮演，你的选择会改变故事走向。"],
+"The Witcher 3":[292030,"CD PROJEKT RED","CD PROJEKT RED","猎魔人杰洛特寻找养女的旅程，开放世界里满是支线故事。"],
+"Cyberpunk 2077":[1091500,"CD PROJEKT RED","CD PROJEKT RED","在夜之城当一名雇佣兵的第一人称动作角色扮演。"],
+"Celeste":[504230,"Maddy Makes Games","Maddy Makes Games","帮玛德琳爬上塞莱斯特山，精确的平台跳跃配上温柔的故事。"],
+"Slay the Spire":[646570,"Mega Crit","Humble Games","用卡牌构筑闯塔，每一局的卡组、遗物和路线都不一样。"],
+"Outer Wilds":[753640,"Mobius Digital","Annapurna Interactive","太阳系每 22 分钟重置一次，靠自己的好奇心解开它的秘密。"],
+"Disco Elysium":[632470,"ZA/UM","ZA/UM","失忆的警探破一桩命案，几乎全靠对话和技能检定推进。"],
+"Terraria":[105600,"Re-Logic","Re-Logic","2D 沙盒，挖矿、建造、打 Boss，可以和朋友一起玩。"],
+"Portal 2":[620,"Valve","Valve","用传送枪解物理谜题，单人剧情和双人合作都很出名。"],
+"Half-Life 2":[220,"Valve","Valve","戈登·弗里曼回到 17 号城的经典第一人称射击。"],
+"Dota 2":[570,"Valve","Valve","5 对 5 的多人在线战术竞技，免费游玩。"],
+"Counter-Strike 2":[730,"Valve","Valve","5 对 5 的竞技射击，攻守两方轮流对局，免费游玩。"],
+"Red Dead Redemption 2":[1174180,"Rockstar Games","Rockstar Games","1899 年的美国西部，跟着亚瑟·摩根和范德林德帮一路逃亡。"],
+"Sekiro":[814380,"FromSoftware","Activision","独臂忍者为主人复仇，讲究格挡和架势的硬核动作游戏。"],
+"Monster Hunter: World":[582010,"CAPCOM","CAPCOM","和队友一起狩猎巨型怪物，用素材打造更强的装备。"],
+"Black Myth: Wukong":[2358720,"Game Science","Game Science","以《西游记》为背景的动作角色扮演，扮演天命人踏上西行之路。"],
+"Hogwarts Legacy":[990080,"Avalanche Software","Warner Bros. Games","在 19 世纪的霍格沃茨当学生，学魔法，探索城堡。"],
+"Dead Cells":[588650,"Motion Twin","Motion Twin","类 Rogue 加类银河战士的横版动作，每次重来地图都会变。"],
+"Cuphead":[268910,"Studio MDHR","Studio MDHR","1930 年代动画风格的横版射击，以高难度 Boss 战出名。"],
+"Valheim":[892970,"Iron Gate AB","Coffee Stain Publishing","维京主题的合作生存，在随机生成的世界里建造和远征。"],
+"It Takes Two":[1426210,"Hazelight","Electronic Arts","必须两人合作的冒险，一对夫妻变成玩偶后重新认识彼此。"],
+"Civilization VI":[289070,"Firaxis Games","2K","回合制策略，带领一个文明从远古一路发展到太空时代。"],
+"Factorio":[427520,"Wube Software","Wube Software","建造并不断扩大自动化工厂，最后把火箭送上天。"],
+"RimWorld":[294100,"Ludeon Studios","Ludeon Studios","殖民地模拟，AI 讲述者会给你的殖民者制造各种故事。"],
+"Undertale":[391540,"tobyfox","tobyfox","掉进地下世界的小孩，可以选择不杀死任何一个怪物。"],
+"Inscryption":[1092790,"Daniel Mullins Games","Devolver Digital","在小木屋里和神秘对手打卡牌，游戏会不断改写自己的规则。"],
+"Return of the Obra Dinn":[653530,"Lucas Pope","3909 LLC","保险调查员登上一艘幽灵船，推理出每位船员的命运。"],
+"Death Stranding":[1190460,"KOJIMA PRODUCTIONS","505 Games","在崩坏后的美国送货，用一条条路线把人们重新连起来。"],
+"Palworld":[1623730,"Pocketpair","Pocketpair","收集名叫帕鲁的生物，让它们帮你战斗、建造和干活。"],
+"Apex Legends":[1172470,"Respawn","Electronic Arts","三人小队的大逃杀射击，每位英雄有自己的技能，免费游玩。"],
+"Ori and the Will of the Wisps":[1057090,"Moon Studios","Xbox Game Studios","小精灵奥里的新冒险，手绘画面配上流畅的平台动作。"],
+"Hades II":[1145350,"Supergiant Games","Supergiant Games","冥王的女儿墨利诺厄向时间泰坦克洛诺斯复仇。"],
+"Balatro":[2379780,"LocalThunk","Playstack","用扑克牌型算分的卡牌构筑，靠小丑牌打出夸张的连锁。"],
+"Vampire Survivors":[1794680,"poncle","poncle","自动攻击的生存游戏，一局三十分钟，越到后面越热闹。"],
+"Sea of Stars":[1244090,"Sabotage Studio","Sabotage Studio","致敬经典日式角色扮演的回合制冒险，像素画面。"],
+"Satisfactory":[526870,"Coffee Stain Studios","Coffee Stain Publishing","第一人称的工厂建造，在外星球上搭起巨大的生产线。"]};
+const MULTI=new Set(["Dota 2","Counter-Strike 2","Apex Legends","Valheim","It Takes Two","Terraria","Stardew Valley","Monster Hunter: World","Palworld","Portal 2","Satisfactory"]);
+const DAYS=[0,1,2,3,5,9,13,21,40,62,95,150,280];
+
+
+const SHELLS=["#26282c","#2f3237","#e3dfd5","#353d48","#26282c"];
+const hash=s=>{let k=0;for(const c of s)k=(k*31+c.charCodeAt(0))>>>0;return k};
+const G=RAW.map(a=>{const[n,h,p,o,d,r,m,y,g]=a,k=hash(n),[id,dev,pub,desc]=META[n];
+  const last=h?DAYS[k%DAYS.length]:null,achT=24+k%70,rev=1200+(k%3000)*173;
+  return{n,h,p,o,d,r,m,y,g,k,id,dev,pub,desc,hu:k%360,multi:MULTI.has(n),pat:k%6,f:(k>>>4)%4,shell:SHELLS[(k>>>2)%5],
+    last,two:last!==null&&last<14?Math.min(h,1+k%12):0,achT,achU:h?Math.min(achT,Math.round(achT*Math.min(1,h/(30+k%90)))):0,rev}})
+  .sort((x,y)=>y.h-x.h||x.n.localeCompare(y.n));
+G.forEach((g,i)=>g.i=i);
+
+/* ---------- 小工具 ---------- */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>"¥"+(v%1?v.toFixed(2):v.toLocaleString("zh-CN"));
+const tier=r=>r>=95?["好评如潮","good"]:r>=80?["特别好评","good"]:r>=70?["多半好评","good"]:r>=40?["褒贬不一","mid"]:["多半差评","bad"];
+const ago=d=>d===null?"还没玩过":d===0?"今天":d<7?d+" 天前":d<30?Math.round(d/7)+" 周前":d<365?Math.round(d/30)+" 个月前":Math.round(d/365)+" 年前";
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const sm=t=>t*t*(3-2*t);
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const mod=(a,n)=>((a%n)+n)%n;
+const UI='Inter,"Noto Sans SC",system-ui,sans-serif';
+const FONTS=[{f:'"Archivo Black","Noto Sans SC",sans-serif',w:400},{f:'"Cinzel","Noto Sans SC",serif',w:700},{f:'"DM Serif Display","Noto Sans SC",serif',w:400},{f:'"Space Grotesk","Noto Sans SC",sans-serif',w:700}];
+let tt=0;function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),2600)}
+
+/* ---------- 封面和印刷面：全部用 canvas 现画 ---------- */
+function rng(k){let s=k||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function cvs(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;return c}
+function rr(x,X,Y,W,H,R){x.beginPath();x.moveTo(X+R,Y);x.arcTo(X+W,Y,X+W,Y+H,R);x.arcTo(X+W,Y+H,X,Y+H,R);x.arcTo(X,Y+H,X,Y,R);x.arcTo(X,Y,X+W,Y,R);x.closePath()}
+function wrapChars(x,s,w){const out=[];let line="";for(const ch of s){if(x.measureText(line+ch).width>w&&line){out.push(line);line=ch.trim()?ch:""}else line+=ch}if(line)out.push(line);return out}
+function fitTitle(x,text,fam,maxW,maxLines,start,min){
+  for(let s=start;s>=min;s-=2){x.font=`${fam.w} ${s}px ${fam.f}`;const lines=[];let line="",ok=true;
+    for(const w of text.split(" ")){const t=line?line+" "+w:w;if(x.measureText(t).width<=maxW)line=t;else{if(x.measureText(w).width>maxW){ok=false;break}if(line)lines.push(line);line=w}}
+    if(line)lines.push(line);if(ok&&lines.length<=maxLines)return{s,lines}}
+  x.font=`${fam.w} ${min}px ${fam.f}`;return{s:min,lines:wrapChars(x,text,maxW).slice(0,maxLines)}}
+/* 每款游戏一张抽象海报：六种构图，颜色从名字算出来 */
+function art(x,g,W,H){const r=rng(g.k*7+3),h=g.hu,m=Math.min(W,H);
+  const c1=`hsl(${h} 40% 13%)`,c2=`hsl(${(h+28)%360} 46% 23%)`,A=`hsl(${h} 76% 60%)`,B=`hsl(${(h+150)%360} 58% 64%)`,L=`hsl(${h} 40% 92%)`;
+  let gr=x.createLinearGradient(0,0,W*.4,H);gr.addColorStop(0,c2);gr.addColorStop(1,c1);x.fillStyle=gr;x.fillRect(0,0,W,H);
+  x.save();
+  if(g.pat===0){const cx=W*(.3+r()*.4),cy=H*.4,R=m*.34,sg=x.createLinearGradient(0,cy-R,0,cy+R);sg.addColorStop(0,B);sg.addColorStop(1,A);
+    x.fillStyle=sg;x.beginPath();x.arc(cx,cy,R,0,7);x.fill();x.fillStyle=c1;for(let i=0;i<6;i++)x.fillRect(0,cy+R*(.05+i*.17),W,R*(.02+i*.026))}
+  else if(g.pat===1){x.translate(W/2,H*.42);x.rotate(-.5-r()*.3);for(let i=-4;i<=4;i++){x.fillStyle=i%2?A:B;x.globalAlpha=.14+Math.abs(i)%3*.24;x.fillRect(-W*1.5,i*m*.19,W*3,m*.09)}}
+  else if(g.pat===2){const cx=r()<.5?0:W,cy=H*r()*.4;x.lineWidth=m*.034;for(let i=1;i<11;i++){x.strokeStyle=i%3===0?A:`rgba(255,255,255,${.05+i*.012})`;x.beginPath();x.arc(cx,cy,i*m*.12,0,7);x.stroke()}}
+  else if(g.pat===3){x.fillStyle=L;x.beginPath();x.arc(W*(.2+r()*.6),H*.2,m*.07,0,7);x.fill();
+    for(let l=0;l<4;l++){const base=H*(.46+l*.1);x.fillStyle=l===0?B:`hsl(${h} ${38+l*8}% ${44-l*9}%)`;x.beginPath();x.moveTo(0,H);x.lineTo(0,base);let xx=0;
+      while(xx<W){const st=W*(.12+r()*.18);x.lineTo(xx+st/2,base-H*(.05+r()*.13));xx+=st;x.lineTo(xx,base-H*r()*.04)}x.lineTo(W,H);x.closePath();x.fill()}}
+  else if(g.pat===4){const u=m*.16;for(let i=0;i<8;i++){x.fillStyle=[A,B,L,c2][i%4];x.globalAlpha=.88;
+    x.fillRect(Math.floor(r()*W/u)*u,Math.floor(r()*(H*.6)/u)*u,u*(1+Math.floor(r()*3)),u*(1+Math.floor(r()*2)))}}
+  else{const fam=FONTS[g.f];x.font=`${fam.w} ${Math.round(m*1.05)}px ${fam.f}`;x.textBaseline="alphabetic";x.globalAlpha=.25;x.fillStyle=B;x.fillText(g.n[0],W*.13,H*.8);x.globalAlpha=.92;x.fillStyle=A;x.fillText(g.n[0],W*.07,H*.75)}
+  x.restore();
+  gr=x.createLinearGradient(0,H*.42,0,H);gr.addColorStop(0,"rgba(0,0,0,0)");gr.addColorStop(1,"rgba(0,0,0,.66)");x.fillStyle=gr;x.fillRect(0,H*.42,W,H*.58);
+  for(let i=0,n=W*H/240;i<n;i++){x.fillStyle=r()<.5?"rgba(255,255,255,.035)":"rgba(0,0,0,.05)";x.fillRect(r()*W,r()*H,1.3,1.3)}}
+function coverText(x,g,W,H,P){const s=W/320,fam=FONTS[g.f];x.save();x.textBaseline="alphabetic";x.textAlign="left";
+  x.fillStyle="rgba(255,255,255,.78)";x.font=`500 ${Math.round(12*s)}px ${UI}`;x.fillText(`${g.g}  ·  ${g.y}`,P,P+11*s);
+  x.fillStyle="rgba(255,255,255,.62)";x.font=`400 ${Math.round(11*s)}px ${UI}`;x.fillText(g.dev.length>30?g.dev.slice(0,29)+"…":g.dev,P,H-P);
+  const ft=fitTitle(x,g.n,fam,W-P*2,3,Math.round(40*s),Math.round(15*s)),lh=ft.s*1.05,base=H-P-20*s;
+  x.fillStyle="#fff";x.font=`${fam.w} ${ft.s}px ${fam.f}`;x.shadowColor="rgba(0,0,0,.35)";x.shadowBlur=8*s;
+  ft.lines.forEach((l,j)=>x.fillText(l,P,base-(ft.lines.length-1-j)*lh));x.restore()}
+const CV={};
+function once(key,fn){return CV[key]||(CV[key]=fn())}
+function caseCover(g){return once("cc"+g.i,()=>{const W=320,H=445,c=cvs(W,H),x=c.getContext("2d");art(x,g,W,H);coverText(x,g,W,H,24);return c})}
+function cartLabel(g){const W=360,H=300,c=cvs(W,H),x=c.getContext("2d");x.save();rr(x,0,0,W,H,18);x.clip();art(x,g,W,H);coverText(x,g,W,H,22);x.restore();return c}
+function discFace(g){const S=384,C=S/2,c=cvs(S,S),x=c.getContext("2d"),hr=C*.36;x.save();x.beginPath();x.arc(C,C,C,0,7);x.clip();art(x,g,S,S);
+  x.fillStyle="rgba(0,0,0,.28)";x.beginPath();x.arc(C,C,hr+7,0,7);x.fill();
+  const hg=x.createRadialGradient(C,C,C*.13,C,C,hr);hg.addColorStop(0,"#9ba2ab");hg.addColorStop(.55,"#dadde2");hg.addColorStop(1,"#c2c7ce");x.fillStyle=hg;x.beginPath();x.arc(C,C,hr,0,7);x.fill();
+  x.strokeStyle="rgba(0,0,0,.16)";x.lineWidth=1.5;x.beginPath();x.arc(C,C,C*.22,0,7);x.stroke();
+  const fam=FONTS[g.f],ft=fitTitle(x,g.n,fam,S*.6,2,30,13);x.textAlign="center";x.textBaseline="alphabetic";x.fillStyle="#fff";x.font=`${fam.w} ${ft.s}px ${fam.f}`;
+  x.shadowColor="rgba(0,0,0,.5)";x.shadowBlur=8;ft.lines.forEach((l,i)=>x.fillText(l,C,C+hr+ft.s*1.3+i*ft.s*1.08));x.shadowBlur=0;
+  x.font=`500 12px ${UI}`;x.fillStyle="rgba(255,255,255,.75)";x.fillText(`${g.g} · ${g.y}`,C,C-hr-16);
+  x.strokeStyle="rgba(255,255,255,.22)";x.lineWidth=3;x.beginPath();x.arc(C,C,C-2,0,7);x.stroke();x.restore();return c}
+function spineArt(g){const W=48,H=600,c=cvs(W,H),x=c.getContext("2d"),gr=x.createLinearGradient(0,0,0,H);gr.addColorStop(0,`hsl(${g.hu} 40% 22%)`);gr.addColorStop(1,`hsl(${g.hu} 42% 11%)`);
+  x.fillStyle=gr;x.fillRect(0,0,W,H);x.save();x.translate(W/2+1,28);x.rotate(Math.PI/2);const fam=FONTS[g.f],ft=fitTitle(x,g.n,fam,H-96,1,24,11);
+  x.font=`${fam.w} ${ft.s}px ${fam.f}`;x.fillStyle="#fff";x.textBaseline="middle";x.fillText(ft.lines[0]||g.n,0,0);x.restore();
+  x.fillStyle="rgba(255,255,255,.6)";x.font=`500 12px ${UI}`;x.textAlign="center";x.fillText(String(g.y),W/2,H-18);return c}
+function backArt(g,kind){const cart=kind==="cart",W=cart?300:320,H=cart?204:445,P=cart?16:22,c=cvs(W,H),x=c.getContext("2d");
+  x.fillStyle="#ecebe6";x.fillRect(0,0,W,H);x.fillStyle=`hsl(${g.hu} 60% 45%)`;x.fillRect(0,0,W,5);x.textBaseline="alphabetic";
+  const fam=FONTS[g.f],ft=fitTitle(x,g.n,fam,W-P*2,cart?1:2,cart?20:28,12);let y=P;x.fillStyle="#141518";x.font=`${fam.w} ${ft.s}px ${fam.f}`;ft.lines.forEach(l=>{y+=ft.s;x.fillText(l,P,y);y+=ft.s*.12});
+  x.fillStyle="#6a6e76";x.font=`400 ${cart?10:12}px ${UI}`;y+=cart?14:20;x.fillText(`${g.dev} · ${g.y}`,P,y);
+  const fs=cart?11:14,lh=fs*1.55;x.fillStyle="#2b2d32";x.font=`400 ${fs}px ${UI}`;y+=lh+2;wrapChars(x,g.desc,W-P*2).slice(0,cart?3:6).forEach(l=>{x.fillText(l,P,y);y+=lh});
+  if(!cart){y+=14;const t=tier(g.r);x.fillStyle=t[1]==="good"?"#1d7a4a":t[1]==="mid"?"#8a6200":"#a8261b";x.font=`600 15px ${UI}`;x.fillText(`${t[0]} · ${g.r}%`,P,y);x.fillStyle="#141518";x.font=`600 22px ${UI}`;x.fillText(g.p===0?"免费":money(g.p),P,y+34)}
+  x.fillStyle="#9a9da3";x.font=`400 ${cart?9:10}px ${UI}`;x.fillText("示例数据 · 与 Valve 和 Steam 无关",P,H-P*.7);
+  x.fillStyle="#141518";const r=rng(g.k+7),bh=cart?22:34;let bx=W-P-(cart?70:100);while(bx<W-P){const w=1+Math.floor(r()*3);x.fillRect(bx,H-P-bh,w,bh);bx+=w+1+Math.floor(r()*3)}
+  return c}
+function plainBack(kind){const cart=kind==="cart",W=cart?300:320,H=cart?204:445,c=cvs(W,H),x=c.getContext("2d");x.fillStyle=cart?"#e6e5e0":"#17191d";x.fillRect(0,0,W,H);
+  x.fillStyle=cart?"rgba(0,0,0,.1)":"rgba(255,255,255,.07)";for(let i=0;i<5;i++)x.fillRect(18,22+i*(cart?22:40),W*(.4+((i*37)%50)/100),cart?7:10);return c}
+function gripArt(light){const W=256,H=64,c=cvs(W,H),x=c.getContext("2d"),dk=light?"rgba(0,0,0,.2)":"rgba(0,0,0,.5)",hl=light?"rgba(255,255,255,.55)":"rgba(255,255,255,.1)";
+  for(let i=0;i<5;i++){const y=8+i*10;x.fillStyle=dk;x.fillRect(16,y,W-62,4);x.fillStyle=hl;x.fillRect(16,y+4,W-62,1.5)}
+  x.fillStyle=light?"rgba(0,0,0,.28)":"rgba(255,255,255,.22)";x.beginPath();x.moveTo(W-30,20);x.lineTo(W-17,32);x.lineTo(W-30,44);x.closePath();x.fill();return c}
+function rainbowArt(){const S=512,C=S/2,c=cvs(S,S),x=c.getContext("2d");x.fillStyle="#c4c8ce";x.fillRect(0,0,S,S);
+  for(let i=0;i<360;i+=1.5){const a=i*Math.PI/180;x.fillStyle=`hsla(${(i*2)%360},80%,66%,.5)`;x.beginPath();x.moveTo(C,C);x.arc(C,C,C,a,a+.032);x.closePath();x.fill()}
+  const rg=x.createRadialGradient(C,C,0,C,C,C);rg.addColorStop(0,"rgba(205,209,214,1)");rg.addColorStop(.35,"rgba(205,209,214,1)");rg.addColorStop(.37,"rgba(205,209,214,.12)");rg.addColorStop(.97,"rgba(205,209,214,0)");rg.addColorStop(.99,"rgba(228,231,235,.9)");
+  x.fillStyle=rg;x.fillRect(0,0,S,S);x.strokeStyle="rgba(255,255,255,.06)";x.lineWidth=1;for(let r=C*.38;r<C*.97;r+=3){x.beginPath();x.arc(C,C,r,0,7);x.stroke()}return c}
+function silverArt(){const S=256,C=S/2,c=cvs(S,S),x=c.getContext("2d"),g=x.createRadialGradient(C,C,0,C,C,C);g.addColorStop(0,"#aab0b8");g.addColorStop(.4,"#dfe2e6");g.addColorStop(1,"#c7ccd2");x.fillStyle=g;x.fillRect(0,0,S,S);return c}
+function trayArt(){const W=256,H=356,c=cvs(W,H),x=c.getContext("2d");x.fillStyle="#111216";x.fillRect(0,0,W,H);const cx=W/2,cy=H/2-H*.066;
+  x.strokeStyle="rgba(255,255,255,.07)";x.lineWidth=2;x.beginPath();x.arc(cx,cy,124,0,7);x.stroke();
+  x.fillStyle="#1c1e23";x.beginPath();x.arc(cx,cy,30,0,7);x.fill();x.fillStyle="#26282e";x.beginPath();x.arc(cx,cy,14,0,7);x.fill();
+  x.fillStyle="rgba(255,255,255,.05)";x.fillRect(W-26,18,10,40);x.fillRect(W-26,H-58,10,40);return c}
+function manualArt(){const W=320,H=445,c=cvs(W,H),x=c.getContext("2d");x.fillStyle="#e9e6de";x.fillRect(0,0,W,H);x.fillStyle="#26282d";x.font=`600 18px ${UI}`;x.fillText("操作说明",26,48);
+  x.fillStyle="rgba(0,0,0,.1)";for(let i=0;i<12;i++)x.fillRect(26,80+i*24,(W-52)*(.55+((i*41)%45)/100),8);x.fillStyle="#8a8d93";x.font=`400 11px ${UI}`;x.fillText("示例 · 演示用",26,H-24);return c}
+function shadowArt(){const S=128,C=S/2,c=cvs(S,S),x=c.getContext("2d"),g=x.createRadialGradient(C,C,0,C,C,C);g.addColorStop(0,"rgba(0,0,0,.9)");g.addColorStop(.45,"rgba(0,0,0,.45)");g.addColorStop(1,"rgba(0,0,0,0)");x.fillStyle=g;x.fillRect(0,0,S,S);return c}
+function floorArt(){const S=512,C=S/2,c=cvs(S,S),x=c.getContext("2d"),g=x.createRadialGradient(C,C,0,C,C,C);
+  g.addColorStop(0,"rgba(36,38,44,.8)");g.addColorStop(.16,"rgba(23,24,29,.87)");g.addColorStop(.42,"rgba(12,13,16,1)");g.addColorStop(1,"rgba(12,13,16,1)");x.fillStyle=g;x.fillRect(0,0,S,S);return c}
+const thumbs={};
+function thumb(g){return thumbs[g.i]||(thumbs[g.i]=(()=>{const c=cvs(160,222);c.getContext("2d").drawImage(caseCover(g),0,0,160,222);return c.toDataURL("image/png")})())}
+
+/* ---------- 状态 ---------- */
+const S={skin:"cart",lay:"row",filter:"all",F:[],fi:{},pos:0,goal:0,cur:0,insp:false,rx:0,ry:0,sw:0,amp:0,lastRot:-9,open:0,openGoal:0,gl:false};
+const FILTERS={all:()=>true,played:g=>g.h>0,sealed:g=>g.h===0,sale:g=>g.d>0};
+function setF(){S.F=G.filter(FILTERS[S.filter]).map(g=>g.i);S.fi={};S.F.forEach((gi,j)=>S.fi[gi]=j)}
+setF();
+/* 尺寸：宽、高、厚，多米诺间距。原点在底面中心，正面朝 +z */
+const SK={cart:{w:.86,h:.96,t:.11,dg:.23},disc:{w:1.12,h:1.17,t:.016,dg:.12},case:{w:.92,h:1.28,t:.1,dg:.22}};
+const TAN=Math.tan(15*Math.PI/180);
+function curIdx(){const n=S.F.length;if(!n)return 0;const r=Math.round(S.pos);return S.lay==="ring"?mod(r,n):clamp(r,0,n-1)}
+
+/* ---------- 3D ---------- */
+let T=null,renderer=null,scene,camera,ray,ndc,floor,SW=390,SH=480,last=0,started=false,openT=0;
+const items=[],mats={},geo={},AX={},V1={},V2={},Q1={},Q2={},RM={},P={sh:{x:0,z:0,y:0,sx:1,sz:1,o:0}},cg={};
+let camP=null,camL=null;
+function M(key,fn){return mats[key]||(mats[key]=fn())}
+function tex(cv){const t=new T.CanvasTexture(cv);t.encoding=T.sRGBEncoding;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():1);return t}
+function lin(c){return new T.Color(c).convertSRGBToLinear()}
+function mStd(o){return new T.MeshStandardMaterial(o)}
+function mPhy(o){return new T.MeshPhysicalMaterial(o)}
+function rrShape(w,h,r,ch){const s=new T.Shape(),x=-w/2,y=-h/2;s.moveTo(x+r,y);
+  if(ch){s.lineTo(x+w-ch,y);s.lineTo(x+w,y+ch)}else{s.lineTo(x+w-r,y);s.quadraticCurveTo(x+w,y,x+w,y+r)}
+  s.lineTo(x+w,y+h-r);s.quadraticCurveTo(x+w,y+h,x+w-r,y+h);s.lineTo(x+r,y+h);s.quadraticCurveTo(x,y+h,x,y+h-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);return s}
+function extrude(shape,depth,bv){const core=depth-2*bv,g=new T.ExtrudeGeometry(shape,{depth:core,bevelEnabled:true,bevelThickness:bv,bevelSize:bv,bevelSegments:4,curveSegments:10});g.translate(0,0,-core/2);return g}
+function makeEnv(){const pm=new T.PMREMGenerator(renderer),sc=new T.Scene();
+  const room=new T.Mesh(new T.BoxGeometry(24,12,24),new T.MeshBasicMaterial({color:0x202226,side:T.BackSide}));room.position.y=5;sc.add(room);
+  const pan=(w,h,x,y,z,rx,ry,v)=>{const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color:new T.Color(v,v,v)}));m.position.set(x,y,z);m.rotation.set(rx,ry,0);sc.add(m)};
+  pan(10,5,0,10.9,0,Math.PI/2,0,5);pan(4,7,-11.9,5,1,0,Math.PI/2,2.6);pan(4,7,11.9,5,-1,0,-Math.PI/2,1.8);pan(14,2.4,0,4,-11.9,0,0,1.3);pan(14,2.4,0,3,11.9,0,Math.PI,.7);
+  const rt=pm.fromScene(sc,.035);pm.dispose();return rt.texture}
+
+function initGL(){if(!window.THREE)return false;T=THREE;
+  try{renderer=new T.WebGLRenderer({canvas:$("gl"),antialias:true,preserveDrawingBuffer:true,powerPreference:"high-performance"})}catch(e){return false}
+  if(!renderer||!renderer.getContext||!renderer.getContext())return false;
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.setClearColor(0x0c0d10,1);
+  scene=new T.Scene();scene.fog=new T.Fog(0x0c0d10,8,20);camera=new T.PerspectiveCamera(30,1,.1,80);
+  AX.x=new T.Vector3(1,0,0);AX.y=new T.Vector3(0,1,0);AX.z=new T.Vector3(0,0,1);
+  Object.assign(V1,{v:new T.Vector3()});Object.assign(V2,{v:new T.Vector3()});Q1.q=new T.Quaternion();Q2.q=new T.Quaternion();RM.m=new T.Matrix4().makeScale(1,-1,1);
+  P.p=new T.Vector3();P.q=new T.Quaternion();cg.p=new T.Vector3();cg.l=new T.Vector3();camP=new T.Vector3(0,1,6);camL=new T.Vector3(0,.5,0);
+  let env=null;try{env=makeEnv();scene.environment=env}catch(e){env=null}
+  scene.add(new T.HemisphereLight(0xc8d2e0,0x0c0d10,env?.3:.9));
+  const key=new T.DirectionalLight(0xffffff,1);key.position.set(2.5,6,4);scene.add(key);
+  const rim=new T.DirectionalLight(0x9fb4ff,.45);rim.position.set(-4,3,-5);scene.add(rim);
+  floor=new T.Mesh(new T.PlaneGeometry(36,36),new T.MeshBasicMaterial({map:tex(floorArt()),transparent:true,toneMapped:false}));floor.rotation.x=-Math.PI/2;scene.add(floor);
+  geo.shadow=new T.PlaneGeometry(1,1);
+  mats.shadow=new T.MeshBasicMaterial({map:tex(shadowArt()),transparent:true,depthWrite:false,toneMapped:false,opacity:.5,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  ray=new T.Raycaster();ndc=new T.Vector2();
+  G.forEach(g=>{const it={g,grp:new T.Group(),body:{},p:new T.Vector3(),q:new T.Quaternion(),s:1,vis:false,mir:null,pairs:[],shp:{x:0,z:0,y:0,sx:1,sz:1,o:0},back:{}};
+    it.grp.userData.gi=g.i;it.grp.visible=false;scene.add(it.grp);
+    const sh=new T.Mesh(geo.shadow,mats.shadow.clone());sh.rotation.order="YXZ";sh.rotation.x=-Math.PI/2;sh.renderOrder=1;sh.visible=false;scene.add(sh);it.sh=sh;items.push(it)});
+  applySkin();return true}
+
+/* 卡带：圆角外壳，右下切角，正面贴标签，下方防滑纹，背面贴说明 */
+function buildCart(it){const g=it.g,D=SK.cart,o=new T.Group();
+  if(!geo.cart){const bs=.012;geo.cart=extrude(rrShape(D.w-2*bs,D.h-2*bs,.05,.09),D.t,bs);geo.label=new T.PlaneGeometry(.72,.6);geo.grip=new T.PlaneGeometry(.46,.12);geo.cartBack=new T.PlaneGeometry(.62,.42)}
+  const light=g.shell==="#e3dfd5";
+  const body=new T.Mesh(geo.cart,M("s"+g.shell,()=>mPhy({color:lin(g.shell),roughness:.44,metalness:0,clearcoat:.35,clearcoatRoughness:.32})));body.position.y=D.h/2;o.add(body);
+  const lab=new T.Mesh(geo.label,mStd({map:tex(cartLabel(g)),roughness:.5,alphaTest:.5}));lab.position.set(0,D.h/2+.11,D.t/2+.0015);o.add(lab);
+  const grip=new T.Mesh(geo.grip,M("grip"+light,()=>mStd({map:tex(gripArt(light)),transparent:true,depthWrite:false,roughness:.6})));grip.position.set(0,D.h/2-.34,D.t/2+.0015);o.add(grip);
+  const bk=new T.Mesh(geo.cartBack,M("cartBack",()=>mStd({map:tex(plainBack("cart")),roughness:.7})));bk.rotation.y=Math.PI;bk.position.set(0,D.h/2+.08,-D.t/2-.0015);o.add(bk);
+  it.back.cart=bk;return o}
+function discFrontMat(g){return M("df"+g.i,()=>mPhy({map:tex(discFace(g)),roughness:.32,metalness:.12,clearcoat:.7,clearcoatRoughness:.12}))}
+function discMesh(front){const D=SK.disc,R=.56,t=D.t,o=new T.Group();
+  if(!geo.discF){geo.discF=new T.RingGeometry(.075,R,96,1);geo.discE=new T.CylinderGeometry(R,R,t,96,1,true).rotateX(Math.PI/2);geo.discH=new T.CylinderGeometry(.075,.075,t,32,1,true).rotateX(Math.PI/2);geo.stand=new T.BoxGeometry(.34,.07,.15)}
+  const f=new T.Mesh(geo.discF,front);f.position.z=t/2;o.add(f);
+  const b=new T.Mesh(geo.discF,M("rainbow",()=>mPhy({map:tex(rainbowArt()),metalness:1,roughness:.16,envMapIntensity:1.6})));b.rotation.y=Math.PI;b.position.z=-t/2;o.add(b);
+  o.add(new T.Mesh(geo.discE,M("discEdge",()=>mStd({color:lin("#c9cdd3"),metalness:.8,roughness:.35}))));
+  o.add(new T.Mesh(geo.discH,M("discHole",()=>mStd({color:lin("#aab0b8"),metalness:.6,roughness:.4,side:T.DoubleSide}))));return o}
+/* 裸光盘：竖着插在透明小底座上 */
+function buildDisc(it){const o=new T.Group(),disk=discMesh(discFrontMat(it.g));disk.position.y=.05+.56;o.add(disk);
+  const st=new T.Mesh(geo.stand,M("stand",()=>mPhy({color:0xffffff,transparent:true,opacity:.2,roughness:.06,clearcoat:1,envMapIntensity:1.4,depthWrite:false})));st.position.y=.035;st.renderOrder=2;o.add(st);it.stand=st;return o}
+/* 光盘盒：底壳加可以打开的前盖，铰链在左边，里面放着同款光盘 */
+function buildCase(it){const g=it.g,D=SK.case,o=new T.Group(),th=D.t/2,W=D.w,H=D.h;
+  if(!geo.half){const bs=.006;geo.half=extrude(rrShape(W-2*bs,H-2*bs,.035),th,bs);geo.cover=new T.PlaneGeometry(W-.03,H-.03);geo.spine=new T.PlaneGeometry(D.t,H-.02);geo.inner=new T.PlaneGeometry(W-.07,H-.07)}
+  const plastic=M("casePl",()=>mPhy({color:lin("#15171b"),roughness:.34,metalness:0,clearcoat:.9,clearcoatRoughness:.22}));
+  const tray=new T.Mesh(geo.half,plastic);tray.position.set(0,H/2,-th/2);o.add(tray);
+  const inner=new T.Mesh(geo.inner,M("tray",()=>mStd({map:tex(trayArt()),roughness:.55})));inner.position.set(0,H/2,.0012);o.add(inner);
+  it.caseDisc=mPhy({map:M("silverTex",()=>tex(silverArt())),roughness:.3,metalness:.3,clearcoat:.6,clearcoatRoughness:.15});
+  const disk=discMesh(it.caseDisc);disk.scale.setScalar(.76);disk.position.set(0,H/2+.08,.0082);o.add(disk);
+  const spine=new T.Mesh(geo.spine,mStd({map:tex(spineArt(g)),roughness:.45}));spine.rotation.y=-Math.PI/2;spine.position.set(-W/2-.0012,H/2,0);o.add(spine);
+  const bk=new T.Mesh(geo.cover,M("caseBack",()=>mPhy({map:tex(plainBack("case")),roughness:.35,clearcoat:.8,clearcoatRoughness:.2})));bk.rotation.y=Math.PI;bk.position.set(0,H/2,-D.t/2-.0012);o.add(bk);it.back.case=bk;
+  const hinge=new T.Group();hinge.position.set(-W/2,H/2,0);o.add(hinge);
+  const lid=new T.Mesh(geo.half,plastic);lid.position.set(W/2,0,th/2);hinge.add(lid);
+  const cover=new T.Mesh(geo.cover,mPhy({map:tex(caseCover(g)),roughness:.32,clearcoat:1,clearcoatRoughness:.07}));cover.position.set(W/2,0,th+.0012);hinge.add(cover);
+  const man=new T.Mesh(geo.cover,M("manual",()=>mStd({map:tex(manualArt()),roughness:.8})));man.rotation.y=Math.PI;man.position.set(W/2,0,-.0012);hinge.add(man);
+  it.lid=hinge;return o}
+/* 只给拿在手里的那一款画专属背面，省显存 */
+function ensureBack(it){if(!it||!S.gl)return;const g=it.g;
+  if(S.skin==="cart"&&it.back.cart&&!it.back.cartDone){it.back.cart.material=mStd({map:tex(backArt(g,"cart")),roughness:.6});it.back.cartDone=true}
+  if(S.skin==="case"&&it.back.case&&!it.back.caseDone){it.back.case.material=mPhy({map:tex(backArt(g,"case")),roughness:.35,clearcoat:.8,clearcoatRoughness:.2});it.caseDisc.map=discFrontMat(g).map;it.caseDisc.needsUpdate=true;it.back.caseDone=true}}
+function body(it,skin){if(!it.body[skin]){const b=skin==="cart"?buildCart(it):skin==="disc"?buildDisc(it):buildCase(it);b.visible=false;it.grp.add(b);it.body[skin]=b}return it.body[skin]}
+/* 地面倒影：把当前外观复制一份，每帧沿地面翻转 */
+function makeMirror(it,b){if(it.mir)scene.remove(it.mir);const m=b.clone(),root=new T.Group();root.matrixAutoUpdate=false;root.add(m);
+  const src=[],dst=[];b.traverse(o=>src.push(o));m.traverse(o=>dst.push(o));it.pairs=src.map((o,i)=>[o,dst[i]]);
+  m.traverse(o=>{if(o.material&&o.material.transparent)o.renderOrder=-1});root.visible=false;scene.add(root);it.mir=root}
+function applySkin(){if(!S.gl&&!renderer)return;items.forEach(it=>{for(const k in it.body)it.body[k].visible=false;const b=body(it,S.skin);b.visible=true;makeMirror(it,b);it.vis=false})}
+
+function resize(){const st=$("stage");SW=st.clientWidth||390;SH=st.clientHeight||480;if(!renderer)return;renderer.setSize(SW,SH,false);camera.aspect=SW/SH;camera.updateProjectionMatrix()}
+function fitD(wn,hn){return Math.max(hn/(2*TAN),wn/(2*TAN*camera.aspect))}
+function ringSlots(n){return Math.max(1,Math.min(n,14))}
+function ringR(n,D){const s=ringSlots(n);return s<3?1.6:Math.max(1.6,(D.w+.22)/(2*Math.sin(Math.PI/s)))}
+function camGoal(D){const h=D.h,f=scene.fog;
+  if(S.lay==="row"){const C=D.w*.8+.1,d=clamp(fitD(2*C+D.w*.7,h*1.9),3,10);cg.p.set(0,h*.55+d*.13,d);cg.l.set(0,h*.46,0);f.near=d+2;f.far=d+12}
+  else if(S.lay==="ring"){const R=ringR(S.F.length,D),d=clamp(fitD(D.w*2.7,h*2.2),3.4,11);cg.p.set(0,h*1.1+d*.3,d);cg.l.set(0,h*.38,-R*.45);f.near=d+R*.6;f.far=d+2*R+7}
+  else{const d=clamp(fitD(D.w*1.8+.6,h*2.25),3.2,11);cg.l.set(h*.3,h*.5,.05);cg.p.set(cg.l.x-.76*d,cg.l.y+.43*d,cg.l.z+.49*d);f.near=d+1;f.far=d+9}}
+function shp(o,x,z,y,sx,sz,op){const s=o.sh;s.x=x;s.z=z;s.y=y;s.sx=sx;s.sz=sz;s.o=op}
+/* 横排：中间那款正对你，两边的侧过去排成一排 */
+function poseRow(d,D,o){const s=Math.sign(d),a=Math.abs(d),t=sm(Math.min(a,1)),C=D.w*.8+.1,K=D.w*.28;
+  const x=s*(t*C+Math.max(0,a-1)*K),z=-t*.55-Math.max(0,a-1)*.04,ry=-s*t*.85;
+  o.p.set(x,0,z);o.q.setFromAxisAngle(AX.y,ry);o.s=1;o.vis=a<=6.5;o.mir=a<=4.5;shp(o,x,z,ry,D.w*1.1,D.t+.32,.55)}
+/* 环形：最多 14 个位置围成一圈，多出来的从圈背后淡入淡出 */
+function poseRing(d,D,n,o){const s=ringSlots(n),R=ringR(n,D),a=d*2*Math.PI/s,sc=n>s?sm(clamp(s/2-Math.abs(d),0,1)):1;
+  const x=R*Math.sin(a),z=R*Math.cos(a)-R;o.p.set(x,0,z);o.q.setFromAxisAngle(AX.y,a);o.s=sc;o.vis=sc>.01;o.mir=Math.abs(a)<1.4;shp(o,x,z,a,D.w*1.1,D.t+.32,.5*sc)}
+/* 多米诺：前面翻过的一片片靠在一起，当前这款立起来、往上抬一点 */
+function poseDom(d,D,o){const TH=Math.acos(Math.min(.98,(D.t+.012)/D.dg)),lean=TH*sm(clamp(-d,0,1)),up=sm(clamp(1-Math.abs(d)*1.8,0,1)),px=d*D.dg-D.t/2;
+  /* 所有片都朝同一个方向、互相平行，当前这片只往上抬，不转，免得和旁边的穿插 */
+  Q1.q.setFromAxisAngle(AX.z,lean);Q2.q.setFromAxisAngle(AX.y,-Math.PI/2);o.q.multiplyQuaternions(Q1.q,Q2.q);
+  const sc=d<-2.5?sm(clamp(d+3.5,0,1)):1;
+  V1.v.set(D.t/2,0,0).applyQuaternion(Q1.q);o.p.set(px+V1.v.x,V1.v.y+up*D.h*(S.skin==="disc"?.36:.22),V1.v.z);o.s=sc;o.vis=d>-3.5&&d<11;o.mir=d>-2&&d<6;
+  const sl=Math.sin(lean);shp(o,px+D.t/2-sl*D.h*.45,0,0,D.t+.25+sl*D.h*.85,D.w*1.05,.45*(1-up*.6)*sc)}
+/* 拿近看：放到镜头正前方，慢慢左右晃，可以拖着转 */
+function poseInsp(D,o){const op=ease(S.open),isCase=S.skin==="case",wE=D.w*(isCase?1+op*1.02:1),dI=Math.max(D.h*1.6/(2*TAN),wE*1.3/(2*TAN*camera.aspect));
+  V1.v.set(0,0,-1).applyQuaternion(camera.quaternion);
+  Q1.q.setFromAxisAngle(AX.y,S.ry+Math.sin(S.sw*.7)*.55);Q2.q.setFromAxisAngle(AX.x,S.rx);o.q.copy(camera.quaternion).multiply(Q1.q).multiply(Q2.q);
+  V2.v.set(isCase?-op*D.w*.5:0,D.h/2,0).applyQuaternion(o.q);o.p.copy(camP).addScaledVector(V1.v,dI).sub(V2.v);o.s=1;o.vis=true;o.mir=false;shp(o,o.p.x,o.p.z,0,1,1,0)}
+function hideIt(it){if(!it.vis&&!it.grp.visible)return;it.vis=false;it.grp.visible=false;it.sh.visible=false;if(it.mir)it.mir.visible=false}
+function apply(it,o,k,isCur){if(!o.vis){hideIt(it);return}
+  if(!it.vis||it.p.distanceToSquared(o.p)>16){it.p.copy(o.p);it.q.copy(o.q);it.s=o.s;Object.assign(it.shp,o.sh)}
+  else{it.p.lerp(o.p,k);it.q.slerp(o.q,k);it.s+=(o.s-it.s)*k;for(const key in o.sh)it.shp[key]+=(o.sh[key]-it.shp[key])*k}
+  it.vis=true;if(it.stand)it.stand.visible=S.lay!=="domino"&&!(S.insp&&isCur);if(it.lid)it.lid.rotation.y=isCur?-2.45*ease(S.open):0;
+  const g=it.grp;g.visible=true;g.position.copy(it.p);g.quaternion.copy(it.q);g.scale.setScalar(Math.max(.001,it.s));g.updateMatrixWorld(true);
+  const sh=it.sh,sp=it.shp;sh.visible=sp.o>.01;if(sh.visible){sh.position.set(sp.x,.003,sp.z);sh.rotation.y=sp.y;sh.scale.set(sp.sx*it.s,sp.sz*it.s,1);sh.material.opacity=sp.o}
+  const m=it.mir;m.visible=o.mir&&!(S.insp&&isCur);
+  if(m.visible){for(const pr of it.pairs){pr[1].position.copy(pr[0].position);pr[1].quaternion.copy(pr[0].quaternion);pr[1].scale.copy(pr[0].scale);pr[1].visible=pr[0].visible}
+    m.matrix.multiplyMatrices(RM.m,g.matrixWorld);m.matrixWorldNeedsUpdate=true}}
+function layout(dt){const n=S.F.length,D=SK[S.skin],k=1-Math.exp(-dt*13),kc=started?1-Math.exp(-dt*6):1;started=true;
+  camGoal(D);camP.lerp(cg.p,kc);camL.lerp(cg.l,kc);camera.position.copy(camP);camera.lookAt(camL);camera.updateMatrixWorld();
+  floor.position.set(camL.x,0,camL.z);
+  S.amp+=((S.insp&&performance.now()/1000-S.lastRot>2.5?1:0)-S.amp)*(1-Math.exp(-dt*2));S.sw+=dt*S.amp;
+  S.open+=(S.openGoal-S.open)*(1-Math.exp(-dt*4.5));
+  for(const it of items){const j=S.fi[it.g.i];if(j===undefined||!n){hideIt(it);continue}
+    let d=j-S.pos;if(S.lay==="ring")d-=n*Math.round(d/n);const isCur=j===S.cur;
+    if(S.insp&&isCur)poseInsp(D,P);else if(S.lay==="row")poseRow(d,D,P);else if(S.lay==="ring")poseRing(d,D,n,P);else poseDom(d,D,P);
+    apply(it,P,k,isCur)}}
+function physics(dt){const n=S.F.length;if(!n)return;
+  if(!drag.on){S.pos+=(S.goal-S.pos)*(1-Math.exp(-dt*7.5));if(Math.abs(S.goal-S.pos)<5e-4)S.pos=S.goal}
+  const c=curIdx();if(c!==S.cur){S.cur=c;if(S.insp)exitInspect();updateCap()}}
+function frame(now){const t=now/1000,dt=Math.min(.05,last?t-last:.016);last=t;
+  if(S.gl){physics(dt);layout(dt);renderer.render(scene,camera)}
+  requestAnimationFrame(frame)}
+
+/* ---------- 交互 ---------- */
+const drag={down:false,on:false,x:0,y:0,lx:0,ly:0,ax:null,hist:[]};
+function pxu(){return S.lay==="domino"?clamp(SW*.14,46,80):clamp(SW*.31,110,230)}
+function visible(o){while(o){if(!o.visible)return false;o=o.parent}return true}
+function pick(e){if(!S.gl)return -1;const r=$("gl").getBoundingClientRect(),w=r.width||SW,h=r.height||SH;ndc.set((e.clientX-r.left)/w*2-1,-((e.clientY-r.top)/h)*2+1);ray.setFromCamera(ndc,camera);
+  const hits=ray.intersectObjects(items.filter(it=>it.vis).map(it=>it.grp),true);
+  for(const hit of hits){if(!visible(hit.object))continue;let o=hit.object;while(o&&o.userData.gi===undefined)o=o.parent;if(o){const j=S.fi[o.userData.gi];if(j!==undefined)return j}}return -1}
+function onDown(e){if(!S.gl||(e.button!==undefined&&e.button>0))return;drag.down=true;drag.on=false;drag.ax=null;drag.x=drag.lx=e.clientX;drag.y=drag.ly=e.clientY;drag.hist=[[performance.now(),S.pos]];
+  try{$("gl").setPointerCapture(e.pointerId)}catch(_){}}
+function onMove(e){if(!drag.down)return;const dx=e.clientX-drag.lx,dy=e.clientY-drag.ly;drag.lx=e.clientX;drag.ly=e.clientY;
+  if(!drag.on){const tx=e.clientX-drag.x,ty=e.clientY-drag.y;if(Math.hypot(tx,ty)<7)return;drag.ax=Math.abs(tx)>=Math.abs(ty)?"x":"y";
+    if(!S.insp&&drag.ax==="y"){drag.down=false;return}drag.on=true;$("gl").classList.add("grab");hideHint()}
+  if(S.insp){S.ry+=dx*.011;S.rx=clamp(S.rx+dy*.007,-1,1);S.lastRot=performance.now()/1000;return}
+  S.pos-=dx/pxu();if(S.lay!=="ring")S.pos=clamp(S.pos,-.45,S.F.length-.55);
+  const now=performance.now();drag.hist.push([now,S.pos]);while(drag.hist.length>2&&now-drag.hist[0][0]>120)drag.hist.shift()}
+function onUp(e){if(!drag.down)return;drag.down=false;$("gl").classList.remove("grab");
+  if(!drag.on){if(e.type==="pointerup")tap(pick(e));return}
+  drag.on=false;if(S.insp)return;const h=drag.hist,a=h[0],b=h[h.length-1],sec=(b[0]-a[0])/1000,v=sec>0?(b[1]-a[1])/sec:0;
+  let goal=Math.round(S.pos+clamp(v,-30,30)*.28);if(S.lay!=="ring")goal=clamp(goal,0,S.F.length-1);S.goal=goal}
+function tap(j){if(S.insp){if(j===S.cur){if(S.skin==="case")setOpen(S.openGoal?0:1)}else exitInspect();return}
+  if(j<0)return;hideHint();if(j===S.cur&&Math.abs(S.pos-S.goal)<.3)enterInspect();else goTo(j)}
+function goTo(j){const n=S.F.length;if(!n)return;if(S.lay==="ring"){let d=j-mod(Math.round(S.goal),n);d-=n*Math.round(d/n);S.goal=Math.round(S.goal)+d}else S.goal=j}
+function step(s){if(!S.F.length)return;if(S.insp)exitInspect();let g=Math.round(S.goal)+s;if(S.lay!=="ring")g=clamp(g,0,S.F.length-1);S.goal=g;hideHint()}
+function enterInspect(){if(!S.gl||!S.F.length||S.insp)return;S.insp=true;S.rx=0;S.ry=0;S.sw=0;S.amp=0;S.lastRot=-9;S.open=0;S.openGoal=0;S.goal=Math.round(S.pos);
+  ensureBack(items[S.F[S.cur]]);$("stage").classList.add("insp");$("ibar").hidden=false;$("iOpen").hidden=S.skin!=="case";$("iOpen").textContent="打开盒子";
+  setHint("拖动转一转 · 点空白处放回去",3500);clearTimeout(openT);if(S.skin==="case")openT=setTimeout(()=>{if(S.insp&&S.skin==="case")setOpen(1)},650)}
+function setOpen(v){S.openGoal=v;$("iOpen").textContent=v?"合上":"打开盒子"}
+function exitInspect(){if(!S.insp)return;S.insp=false;clearTimeout(openT);S.openGoal=0;$("stage").classList.remove("insp");$("ibar").hidden=true}
+let hintT=0;function setHint(txt,ms){const h=$("hint");h.textContent=txt;h.classList.remove("off");clearTimeout(hintT);hintT=setTimeout(hideHint,ms||6000)}
+function hideHint(){$("hint").classList.add("off")}
+
+/* ---------- 文字区 ---------- */
+function updateCap(){const n=S.F.length;$("empty").hidden=n>0||!S.gl;$("cap").style.visibility=n?"visible":"hidden";if(!n)return;
+  S.cur=clamp(S.cur,0,n-1);const g=G[S.F[S.cur]],t=tier(g.r),pad=v=>String(v).padStart(2,"0");
+  $("cIdx").textContent=pad(S.cur+1)+" / "+pad(n);$("cTitle").textContent=g.n;
+  $("cMeta").textContent=`${g.g} · ${g.y} · ${g.h?"最近游玩 "+ago(g.last):"还没拆封"}`;
+  $("cHours").textContent=g.h?g.h.toLocaleString("zh-CN")+" 小时":"—";
+  $("cPrice").innerHTML=g.p===0?"免费":esc(money(g.p))+(g.d?`<small>-${g.d}%</small>`:"");
+  $("cRev").textContent=g.r+"%";$("cRev").className=t[1];$("cRev").title=t[0]}
+function renderGrid(){$("gridv").innerHTML=S.F.length?S.F.map(gi=>{const g=G[gi];return`<button data-gi="${gi}"><img alt="" src="${thumb(g)}"><span>${esc(g.n)}</span></button>`}).join(""):'<p class="nogl">这个筛选下没有游戏</p>'}
+let lastFocus=null;
+function openDetail(gi){const g=G[gi],t=tier(g.r);lastFocus=document.activeElement;
+  $("dImg").src=caseCover(g).toDataURL("image/png");$("dImg").alt=g.n+" 的封面（演示用）";
+  $("dEyebrow").textContent=[g.g,g.y+" 年",g.multi?"可多人":"单人"].join(" · ");$("dName").textContent=g.n;$("dDev").textContent=g.dev===g.pub?g.dev:`${g.dev} 开发 · ${g.pub} 发行`;
+  $("dPrice").innerHTML=g.p===0?'<span class="now">免费开玩</span>':`<span class="now">${money(g.p)}</span>${g.d?`<s class="was">${money(g.o)}</s><span class="off">-${g.d}%</span>`:""}`;
+  $("dTier").textContent=t[0];$("dTier").className=t[1];
+  const pos=Math.round(g.rev*g.r/100);$("dRevTxt").textContent=`${g.r}% 好评 · 共 ${g.rev.toLocaleString("zh-CN")} 篇，好评 ${pos.toLocaleString("zh-CN")} 篇`;$("dRevBar").style.width=g.r+"%";
+  $("dMc").innerHTML=g.m?`<b style="background:${g.m>=75?"#7ad7a2":g.m>=50?"#e8c46e":"#ff8a7a"}">${g.m}</b>Metacritic 媒体评分`:"这款游戏没有 Metacritic 评分";
+  $("dH").textContent=g.h.toLocaleString("zh-CN")+" 小时";$("dH2").textContent=g.two?g.two+" 小时":"0";$("dLast").textContent=ago(g.last);
+  const pc=Math.round(g.achU/g.achT*100);$("dAch").textContent=`${g.achU} / ${g.achT}`;$("dAchBar").style.width=pc+"%";$("dAchTxt").textContent=g.achU?`完成了 ${pc}%`:"还没有解锁成就";
+  $("dDesc").textContent=g.desc;
+  $("dInfo").innerHTML=[["开发商",g.dev],["发行商",g.pub],["发行",g.y+" 年"],["类型",g.g],["AppID",String(g.id)]].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join("");
+  const p=$("detail");p.classList.add("on");p.setAttribute("aria-hidden","false");p.scrollTop=0;$("dBack").focus()}
+function closeDetail(){const p=$("detail");if(!p.classList.contains("on"))return;p.classList.remove("on");p.setAttribute("aria-hidden","true");if(lastFocus&&lastFocus.focus)lastFocus.focus()}
+
+/* ---------- 分享图 ---------- */
+function drawShare(){const W=1080,H=1350,cv=cvs(W,H),x=cv.getContext("2d");
+  const bg=x.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#0c0d10");bg.addColorStop(1,"#17181c");x.fillStyle=bg;x.fillRect(0,0,W,H);
+  const P=72,f=(w,s)=>`${w} ${s}px ${UI}`;x.textBaseline="alphabetic";
+  x.fillStyle="#f2f2f3";x.font=f(600,58);x.fillText("Jin 的收藏",P,P+56);
+  const played=G.filter(g=>g.h>0).length,tot=G.reduce((s,g)=>s+g.h,0),val=G.reduce((s,g)=>s+g.p,0);
+  const parts=[G.length+" 款游戏","玩过 "+played+" 款"];if($("oH").checked)parts.push("共 "+tot.toLocaleString("zh-CN")+" 小时");
+  x.font=f(400,30);x.fillStyle="#8e929b";x.fillText(parts.join("  ·  "),P,P+110);
+  const bx=P,by=P+150,bw=W-P*2,bh=690;x.save();rr(x,bx,by,bw,bh,28);x.clip();x.fillStyle="#0c0d10";x.fillRect(bx,by,bw,bh);
+  const glc=$("gl");let used=false;
+  if(S.gl&&glc.width>0){try{const sw=glc.width,sh=glc.height,sc=Math.max(bw/sw,bh/sh),dw=sw*sc,dh=sh*sc;x.drawImage(glc,bx+(bw-dw)/2,by+(bh-dh)/2,dw,dh);used=true}catch(e){used=false}}
+  if(!used){const pk=G.slice(0,8),cw=(bw-5*24)/4,ch=cw*445/320;pk.forEach((g,k)=>{x.drawImage(caseCover(g),bx+24+(k%4)*(cw+24),by+48+Math.floor(k/4)*(ch+36),cw,ch)})}
+  x.restore();x.strokeStyle="rgba(255,255,255,.08)";x.lineWidth=2;rr(x,bx,by,bw,bh,28);x.stroke();
+  const g=S.F.length?G[S.F[S.cur]]:G[0];let y=by+bh+76;
+  x.fillStyle="#f2f2f3";x.font=f(600,44);x.fillText(g.n.length>28?g.n.slice(0,27)+"…":g.n,P,y);
+  x.font=f(400,28);x.fillStyle="#8e929b";x.fillText(`${tier(g.r)[0]} ${g.r}%  ·  ${g.p===0?"免费":money(g.p)}${$("oH").checked?"  ·  玩了 "+g.h.toLocaleString("zh-CN")+" 小时":""}`,P,y+48);
+  y+=104;const boxes=[["最常玩",G[0].n,$("oH").checked?G[0].h.toLocaleString("zh-CN")+" 小时":""],["好评如潮",G.filter(a=>a.r>=95).length+" 款",""]];
+  if($("oV").checked)boxes.unshift(["库存总价值",money(Math.round(val)),"按今天的标价"]);
+  const w3=(bw-(boxes.length-1)*20)/boxes.length;boxes.forEach((b,k)=>{const X=P+k*(w3+20);x.fillStyle="rgba(255,255,255,.05)";rr(x,X,y,w3,150,20);x.fill();
+    x.fillStyle="#8e929b";x.font=f(400,24);x.fillText(b[0],X+26,y+44);x.fillStyle="#f2f2f3";x.font=f(600,36);
+    let s=b[1];while(x.measureText(s).width>w3-52&&s.length>2)s=s.slice(0,-2)+"…";x.fillText(s,X+26,y+94);if(b[2]){x.fillStyle="#5f636c";x.font=f(400,20);x.fillText(b[2],X+26,y+128)}});
+  x.font=f(400,22);x.fillStyle="#5f636c";x.fillText("演示图 · 示例数据 · 与 Valve 和 Steam 无关",P,H-50);
+  return cv.toDataURL("image/png")}
+async function showShare(){try{await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,800))])}catch(e){}$("shot").innerHTML=`<img alt="分享图预览" src="${drawShare()}">`}
+
+/* ---------- 控件 ---------- */
+function seg(id,fn){$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.disabled)return;$(id).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));fn(b.dataset.v)})}
+function setSkin(v){if(v===S.skin)return;exitInspect();S.skin=v;applySkin()}
+function setLayout(v){if(v===S.lay)return;exitInspect();const c=S.cur;S.lay=v;S.pos=S.goal=c;S.cur=c;setHint(v==="domino"?"左右拖动，像翻唱片一样一片片翻过去":v==="ring"?"左右拖动转圈":"左右拖动浏览 · 点中间那款拿近看",4000)}
+function setFilter(v){S.filter=v;const curGi=S.F.length?S.F[S.cur]:-1;setF();const keep=S.fi[curGi];exitInspect();S.cur=keep!==undefined?keep:0;S.pos=S.goal=S.cur;updateCap();if(!S.gl)renderGrid()}
+seg("skin",setSkin);seg("lay",setLayout);$("filter").addEventListener("change",e=>setFilter(e.target.value));
+$("prev").addEventListener("click",()=>step(-1));$("next").addEventListener("click",()=>step(1));
+$("iOpen").addEventListener("click",()=>setOpen(S.openGoal?0:1));$("iBack").addEventListener("click",exitInspect);
+$("iMore").addEventListener("click",()=>{if(S.F.length)openDetail(S.F[S.cur])});
+$("cMore").addEventListener("click",()=>{if(S.F.length)openDetail(S.F[S.cur])});
+$("dBack").addEventListener("click",closeDetail);
+$("dSteam").addEventListener("click",()=>toast("演示里不跳转。真实版本会打开这款游戏的 Steam 商店页"));
+$("gridv").addEventListener("click",e=>{const b=e.target.closest("button[data-gi]");if(!b)return;const gi=+b.dataset.gi;S.cur=S.fi[gi];updateCap();openDetail(gi)});
+$("share").addEventListener("click",()=>{$("shot").innerHTML='<p class="note">正在画…</p>';$("ovShare").classList.add("on");$("shClose").focus();showShare()});
+$("shClose").addEventListener("click",()=>$("ovShare").classList.remove("on"));
+$("ovShare").addEventListener("click",e=>{if(e.target===$("ovShare"))$("ovShare").classList.remove("on")});
+["oH","oV"].forEach(id=>$(id).addEventListener("change",showShare));
+const glc=$("gl");glc.addEventListener("pointerdown",onDown);glc.addEventListener("pointermove",onMove);glc.addEventListener("pointerup",onUp);glc.addEventListener("pointercancel",onUp);
+let wAcc=0;glc.addEventListener("wheel",e=>{if(!S.gl||S.insp)return;if(Math.abs(e.deltaX)<=Math.abs(e.deltaY)&&!e.shiftKey)return;e.preventDefault();
+  wAcc+=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;if(Math.abs(wAcc)>40){step(Math.sign(wAcc));wAcc=0}},{passive:false});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){if($("ovShare").classList.contains("on"))$("ovShare").classList.remove("on");else if($("detail").classList.contains("on"))closeDetail();else exitInspect();return}
+  if(document.activeElement!==$("stage")||!S.F.length||!S.gl)return;
+  if(e.key==="ArrowRight"){e.preventDefault();step(1)}else if(e.key==="ArrowLeft"){e.preventDefault();step(-1)}
+  else if(e.key==="Enter"||e.key===" "){e.preventDefault();if(S.insp)openDetail(S.F[S.cur]);else enterInspect()}});
+window.addEventListener("resize",resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe($("stage"));
+
+/* ---------- 启动 ---------- */
+$("sub").textContent=`${G.length} 款游戏 · 玩过 ${G.filter(g=>g.h>0).length} 款 · 示例数据`;
+function start(){S.gl=initGL();
+  if(!S.gl){$("nogl").hidden=false;$("gl").hidden=true;$("lay").hidden=true;$("hint").hidden=true;$("skin").parentNode.hidden=true;$("prev").hidden=true;$("next").hidden=true;$("stage").style.height="auto";$("gridv").hidden=false;renderGrid()}
+  else{$("gl").addEventListener("webglcontextlost",e=>{e.preventDefault();toast("3D 画面中断了，刷新一下就好")});resize();setHint("左右拖动浏览 · 点中间那款拿近看",6000)}
+  updateCap();requestAnimationFrame(frame)}
+/* 等字体最多 1.5 秒再画封面，免得封面上的字用了替代字体 */
+const fontsP=document.fonts&&document.fonts.load?Promise.all(['400 40px "Archivo Black"','700 40px "Cinzel"','400 40px "DM Serif Display"','700 40px "Space Grotesk"','500 20px Inter','700 20px "Noto Sans SC"'].map(f=>document.fonts.load(f,"AZ游戏").catch(()=>0))):Promise.resolve();
+Promise.race([fontsP,new Promise(r=>setTimeout(r,1500))]).then(start,start);
+window.__gg={S,G,items:()=>items,camera:()=>camera,tap,pick,step,goTo,enterInspect,exitInspect,setLayout,setSkin,layout,physics};
+})();
+</script>
+</body>
+</html>

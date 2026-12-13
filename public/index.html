@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>游戏陈列馆</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Cinzel:wght@700&family=DM+Serif+Display&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--ink:#f2f2f3;--mute:#8e929b;--faint:#5f636c;--line:rgba(255,255,255,.09);--glass:rgba(26,27,32,.7);
+--good:#7ad7a2;--mid:#e8c46e;--bad:#ff8a7a;--sale:#ff8a7a;--ui:Inter,"Noto Sans SC",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--ui);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid rgba(255,255,255,.65);outline-offset:2px}
+[hidden]{display:none!important}
+.app{max-width:980px;margin:0 auto;padding:14px 0 36px}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px}
+.id{display:flex;align-items:center;gap:11px}
+.ava{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;background:linear-gradient(140deg,#3b3e46,#1b1c21);box-shadow:inset 0 0 0 1px var(--line)}
+.id h1{margin:0;font-size:15px;font-weight:600;line-height:1.3}
+.id p{margin:0;font-size:12px;color:var(--mute)}
+.acts{display:flex;align-items:center;gap:8px}
+.sel{position:relative;display:block}
+.sel select{appearance:none;-webkit-appearance:none;background:transparent;border:0;box-shadow:inset 0 0 0 1px var(--line);border-radius:999px;padding:7px 30px 7px 14px;font-size:13px;cursor:pointer}
+.sel::after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;border:solid var(--mute);border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.sel option{background:#17181c;color:var(--ink)}
+.icon{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line);transition:background .2s}
+.icon:hover{background:rgba(255,255,255,.06)}
+.icon svg{width:16px;height:16px}
+
+.tabs{display:flex;justify-content:center;margin-top:18px}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px var(--line)}
+.seg button{padding:6px 17px;border-radius:999px;font-size:13px;color:var(--mute);transition:background .25s,color .25s}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0c0d10;font-weight:500}
+
+.stage{position:relative;height:clamp(360px,60vh,580px);margin-top:4px;outline:none}
+#gl{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#gl.grab{cursor:grabbing}
+.stage.insp #gl{touch-action:none}
+.hint{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:12px;color:var(--mute);white-space:nowrap;transition:opacity .6s;pointer-events:none}
+.hint.off{opacity:0}
+.pill{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 0 0 1px var(--line);transition:opacity .3s}
+.lay button{display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12px;color:var(--mute);transition:background .25s,color .25s}
+.lay button svg{width:16px;height:16px;flex:none}
+.lay button[aria-pressed=true]{background:rgba(255,255,255,.13);color:var(--ink)}
+.stage.insp .lay{opacity:0;pointer-events:none}
+.ibar button{padding:7px 15px;border-radius:999px;font-size:12px;white-space:nowrap}
+.ibar button.pri{background:var(--ink);color:#0c0d10;font-weight:500}
+.nav{position:absolute;top:42%;width:40px;height:40px;border-radius:50%;display:none;place-items:center;background:var(--glass);box-shadow:inset 0 0 0 1px var(--line);opacity:0;transition:opacity .25s}
+.nav svg{width:16px;height:16px}
+.nav.prev{left:18px}.nav.next{right:18px}
+@media (hover:hover) and (min-width:700px){.nav{display:grid}.stage:hover .nav,.nav:focus-visible{opacity:1}}
+.stage.insp .nav{display:none}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
+.nogl{margin:16px 20px 0;font-size:13px;color:var(--mute);text-align:center}
+.gridv{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:16px;padding:18px 20px}
+.gridv button{text-align:left}
+.gridv img{width:100%;aspect-ratio:320/445;border-radius:6px;display:block;box-shadow:0 0 0 1px var(--line)}
+.gridv span{display:block;font-size:12px;margin-top:7px;color:var(--mute);line-height:1.35}
+
+.cap{text-align:center;padding:2px 24px 0}
+.idx{margin:0;font-size:11px;letter-spacing:.22em;color:var(--faint);font-variant-numeric:tabular-nums}
+.cap h2{margin:6px 0 4px;font-size:clamp(22px,5.4vw,28px);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.meta{margin:0;font-size:13px;color:var(--mute)}
+.stats{display:flex;justify-content:center;max-width:420px;margin:20px auto 0}
+.stats>div{flex:1;padding:0 10px}
+.stats>div+div{box-shadow:-1px 0 0 var(--line)}
+.stats dt{font-size:11px;color:var(--faint);letter-spacing:.04em}
+.stats dd{margin:3px 0 0;font-size:17px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats dd small{font-size:11px;margin-left:5px;color:var(--sale);font-weight:600}
+.good{color:var(--good)}.mid{color:var(--mid)}.bad{color:var(--bad)}
+.more{margin-top:22px;padding:10px 22px;border-radius:999px;font-size:13px;box-shadow:inset 0 0 0 1px var(--line);transition:background .2s}
+.more:hover{background:rgba(255,255,255,.06)}
+.foot{max-width:520px;margin:30px auto 0;padding:0 24px;text-align:center;font-size:11px;line-height:1.65;color:var(--faint)}
+
+.page{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;transform:translateY(100%);visibility:hidden;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
+.page.on{transform:none;visibility:visible;transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s 0s}
+.dw{max-width:620px;margin:0 auto;padding:0 22px 48px}
+.dtop{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:54px;background:linear-gradient(var(--bg) 72%,rgba(12,13,16,0))}
+.back{font-size:14px;color:var(--mute);padding:8px 0}
+.hero{display:flex;gap:18px;align-items:flex-end;padding:6px 0 26px}
+.hero img{flex:none;width:118px;aspect-ratio:320/445;border-radius:8px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px var(--line)}
+.eyebrow{margin:0;font-size:11px;letter-spacing:.14em;color:var(--faint)}
+.hero h2{margin:6px 0 6px;font-size:26px;line-height:1.15;font-weight:600;letter-spacing:-.01em}
+.dev{margin:0;font-size:13px;color:var(--mute)}
+.sec{padding:22px 0;border-top:1px solid var(--line)}
+.sec h3{margin:0 0 12px;font-size:12px;font-weight:500;color:var(--faint);letter-spacing:.08em}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.now{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+.was{margin-left:10px;color:var(--faint);font-size:14px}
+.off{margin-left:8px;font-size:12px;font-weight:600;color:#0c0d10;background:var(--sale);padding:2px 7px;border-radius:5px;vertical-align:5px}
+.btn{padding:10px 18px;border-radius:999px;background:var(--ink);color:#0c0d10;font-size:13px;font-weight:500}
+.rv{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.rv b{font-size:18px;font-weight:600}
+.rv span{font-size:13px;color:var(--mute)}
+.meter{height:4px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:12px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:4px;background:var(--ink)}
+.mc{margin:14px 0 0;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:10px}
+.mc b{display:inline-grid;place-items:center;min-width:34px;height:26px;padding:0 6px;border-radius:6px;font-size:13px;color:#0c0d10}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media (max-width:480px){.g4{grid-template-columns:repeat(2,1fr);row-gap:16px}}
+.g4 span{display:block;font-size:11px;color:var(--faint)}
+.g4 b{font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}
+.ach{display:flex;align-items:center;gap:12px;margin-top:18px;font-size:12px;color:var(--mute)}
+.ach .meter{flex:1;margin:0}
+.desc{margin:0;font-size:15px;line-height:1.75;color:#d4d6db}
+.info{display:grid;grid-template-columns:auto 1fr;gap:8px 22px;margin:0;font-size:14px}
+.info dt{color:var(--faint)}.info dd{margin:0}
+.src summary{cursor:pointer;font-size:13px;color:var(--mute);list-style:none}
+.src summary::-webkit-details-marker{display:none}
+.src summary::after{content:"+";float:right;color:var(--faint)}
+.src[open] summary::after{content:"−"}
+.src ul{margin:14px 0 0;padding-left:18px;font-size:13px;color:var(--mute);line-height:1.75}
+code{font:12px ui-monospace,Menlo,monospace;color:#c9ccd2;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px;word-break:break-all}
+
+.ov{position:fixed;inset:0;z-index:40;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.ov.on{display:flex}
+.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:#141519;border-radius:20px 20px 0 0;padding:16px 20px 24px;box-shadow:0 0 0 1px var(--line)}
+@media (min-width:620px){.ov{align-items:center}.sheet{border-radius:20px}}
+.sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.sh b{font-weight:600}
+.sh button{font-size:13px;color:var(--mute);padding:6px 0}
+.opts{display:flex;gap:18px;font-size:13px;color:var(--mute);margin-bottom:12px}
+.opts input{accent-color:#f2f2f3}
+#shot img{width:100%;border-radius:12px;display:block}
+.note{font-size:12px;color:var(--faint);margin:12px 0 0}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:var(--ink);color:#0c0d10;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;z-index:50;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.page,.page.on{transition:none}}
+
+.ava{overflow:hidden;position:relative}
+.ava img{width:100%;height:100%;object-fit:cover;display:block}
+button.ava{cursor:pointer}
+.menu{position:absolute;top:44px;left:0;z-index:20;min-width:168px;padding:6px;border-radius:14px;background:#17181c;box-shadow:0 0 0 1px var(--line),0 18px 40px rgba(0,0,0,.5)}
+.menu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:9px;font-size:13px}
+.menu button:hover{background:rgba(255,255,255,.06)}
+.menu .danger{color:var(--bad)}
+.id{position:relative}
+.gate{min-height:100vh;display:grid;place-items:center;padding:32px 24px;text-align:center}
+.gate .box{max-width:420px}
+.gate h1{margin:0 0 10px;font-size:clamp(26px,6vw,34px);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.gate p{margin:0 0 12px;color:var(--mute);font-size:14px;line-height:1.7}
+.gate .btn{display:inline-flex;align-items:center;gap:10px;margin-top:14px;padding:12px 22px;text-decoration:none;font-size:14px}
+.gate .btn svg{width:18px;height:18px}
+.gate .sub{margin-top:20px;font-size:12px;color:var(--faint)}
+.gate ol{text-align:left;margin:10px auto 0;padding-left:20px;color:var(--mute);font-size:14px;line-height:1.8;max-width:340px}
+.gate .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.gate .ghost{background:none;color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
+.err{color:var(--bad)!important}
+.spin{width:22px;height:22px;margin:0 auto 16px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+</style>
+</head>
+<body>
+<section class="gate" id="boot"><div class="box"><div class="spin" aria-hidden="true"></div><p id="bootMsg" aria-live="polite">正在打开你的陈列馆…</p></div></section>
+
+<section class="gate" id="login" hidden><div class="box">
+  <h1>把你的 Steam 游戏库摆成一面实体陈列墙</h1>
+  <p>每款游戏是一盒卡带、一张光盘或一个光盘盒，带着价格、评测和你的游玩时长。可以横排、围成一圈，或者像多米诺一样一片片翻。</p>
+  <p class="err" id="loginErr" hidden>登录没有完成，再试一次。</p>
+  <a class="btn" href="/auth/login"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-9.96 9.1l5.36 2.2a2.8 2.8 0 0 1 1.6-.5h.16l2.38-3.46v-.05a3.77 3.77 0 1 1 3.77 3.78h-.09l-3.4 2.43v.13a2.83 2.83 0 0 1-5.6.55L2.4 14.6A10 10 0 1 0 12 2Zm-4.7 15.2-1.23-.5a2.12 2.12 0 1 0 1.13-2.9l1.27.53a1.56 1.56 0 1 1-1.17 2.87Zm9.46-7.6a2.51 2.51 0 1 0-2.51 2.51 2.51 2.51 0 0 0 2.51-2.51Zm-4.4 0a1.89 1.89 0 1 1 1.89 1.89 1.89 1.89 0 0 1-1.9-1.89Z"/></svg>用 Steam 登录</a>
+  <p class="sub">登录在 Steam 官网完成，本站拿不到你的密码，只拿到你的 Steam ID。本站与 Valve 和 Steam 无关。</p>
+</div></section>
+
+<section class="gate" id="priv" hidden><div class="box">
+  <h1>你的游戏库还不公开</h1>
+  <p>Steam 只在“游戏详情”设为公开时才给出游戏库。改一下再回来：</p>
+  <ol><li>在 Steam 里打开你的个人资料，点“编辑个人资料”</li><li>进入“隐私设置”</li><li>把“我的个人资料”和“游戏详情”都设为“公开”</li></ol>
+  <div class="row"><button class="btn" id="pSync">我改好了，重新读取</button><button class="btn ghost" id="pLogout">退出登录</button></div>
+  <p class="sub">改完后 Steam 有时要过几分钟才生效。</p>
+</div></section>
+
+<div class="app" id="app" hidden>
+  <header class="top">
+    <div class="id">
+      <button class="ava" id="ava" aria-label="账号菜单" aria-haspopup="true">?</button>
+      <div class="menu" id="menu" hidden>
+        <button id="mSync">重新同步游戏库</button>
+        <button id="mLogout">退出登录</button>
+        <button class="danger" id="mDelete">删除我在本站的数据</button>
+      </div>
+      <div><h1 id="hTitle">我的收藏</h1><p id="sub"></p></div>
+    </div>
+    <div class="acts">
+      <label class="sel"><span hidden>筛选</span><select id="filter" aria-label="筛选">
+        <option value="all">全部</option><option value="played">玩过</option><option value="sealed">没玩过</option><option value="sale">打折中</option>
+      </select></label>
+      <button class="icon" id="share" aria-label="生成分享图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M5 12.5V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6.5"/></svg></button>
+    </div>
+  </header>
+  <div class="tabs"><div class="seg" id="skin" role="group" aria-label="实体样式">
+    <button data-v="cart" aria-pressed="true">卡带</button><button data-v="disc" aria-pressed="false">光盘</button><button data-v="case" aria-pressed="false">光盘盒</button>
+  </div></div>
+  <p class="nogl" id="nogl" hidden>这台设备没法显示 3D 画面，先用封面墙看。</p>
+
+  <main class="stage" id="stage" tabindex="0" aria-label="游戏陈列。左右方向键换游戏，回车拿近看，Esc 放回去">
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <div class="gridv" id="gridv" hidden></div>
+    <div class="empty" id="empty" hidden>这个筛选下没有游戏</div>
+    <p class="hint" id="hint">左右拖动浏览 · 点中间那款拿近看</p>
+    <button class="nav prev" id="prev" aria-label="上一款"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="nav next" id="next" aria-label="下一款"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div class="pill lay" id="lay" role="group" aria-label="摆放方式">
+      <button data-v="row" aria-pressed="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2" y="8" width="5" height="9" rx="1" opacity=".55"/><rect x="9.5" y="5.5" width="5" height="13" rx="1"/><rect x="17" y="8" width="5" height="9" rx="1" opacity=".55"/></svg>横排</button>
+      <button data-v="ring" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><ellipse cx="12" cy="13" rx="9" ry="4.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/><rect x="9.5" y="9" width="5" height="9" rx="1"/><rect x="3" y="7.5" width="3" height="6" rx=".8" opacity=".55"/><rect x="18" y="7.5" width="3" height="6" rx=".8" opacity=".55"/></svg>环形</button>
+      <button data-v="domino" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="11" width="3" height="10" rx=".8" transform="rotate(-48 6 21)" opacity=".55"/><rect x="7" y="11" width="3" height="10" rx=".8" transform="rotate(-48 10 21)" opacity=".55"/><rect x="12" y="6" width="3.2" height="13" rx=".8"/><rect x="17" y="8" width="3" height="12" rx=".8" opacity=".55"/></svg>多米诺</button>
+    </div>
+    <div class="pill ibar" id="ibar" hidden>
+      <button id="iOpen" hidden>打开盒子</button><button class="pri" id="iMore">查看详情</button><button id="iBack">放回去</button>
+    </div>
+  </main>
+
+  <section class="cap" id="cap" aria-live="polite">
+    <p class="idx" id="cIdx">01 / 40</p>
+    <h2 id="cTitle">…</h2>
+    <p class="meta" id="cMeta"></p>
+    <dl class="stats">
+      <div><dt>游玩时长</dt><dd id="cHours"></dd></div>
+      <div><dt>价格</dt><dd id="cPrice"></dd></div>
+      <div><dt>好评率</dt><dd id="cRev"></dd></div>
+    </dl>
+    <button class="more" id="cMore">查看详情</button>
+  </section>
+
+  <p class="foot">游戏数据、价格和评测来自 Steam，价格按本站设置的地区显示，每天更新。本站与 Valve 和 Steam 无关。</p>
+</div>
+
+<section class="page" id="detail" aria-label="游戏详情" aria-hidden="true">
+  <div class="dw">
+    <div class="dtop"><button class="back" id="dBack">‹ 返回</button></div>
+    <div class="hero">
+      <img id="dImg" alt="">
+      <div><p class="eyebrow" id="dEyebrow"></p><h2 id="dName"></h2><p class="dev" id="dDev"></p></div>
+    </div>
+    <div class="sec"><h3 id="dPriceH">商店价格</h3>
+      <div class="prow"><div id="dPrice"></div><button class="btn" id="dSteam">在 Steam 商店查看 ↗</button></div>
+    </div>
+    <div class="sec"><h3>用户评测</h3>
+      <div class="rv"><b id="dTier"></b><span id="dRevTxt"></span></div>
+      <div class="meter" aria-hidden="true"><i id="dRevBar"></i></div>
+      <p class="mc" id="dMc"></p>
+    </div>
+    <div class="sec"><h3>你的记录</h3>
+      <div class="g4">
+        <div><span>总游玩时长</span><b id="dH"></b></div>
+        <div><span>最近两周</span><b id="dH2"></b></div>
+        <div><span>最近游玩</span><b id="dLast"></b></div>
+        <div><span>成就</span><b id="dAch"></b></div>
+      </div>
+      <div class="ach"><div class="meter" aria-hidden="true"><i id="dAchBar"></i></div><span id="dAchTxt"></span></div>
+    </div>
+    <div class="sec"><h3>简介</h3><p class="desc" id="dDesc"></p></div>
+    <div class="sec"><h3>资料</h3><dl class="info" id="dInfo"></dl></div>
+    <details class="sec src"><summary>这些数据从哪来</summary>
+      <ul>
+        <li>封面、简介、开发商、发行商、类型、发行日期、价格和折扣、Metacritic：Steam 商店，全站共用缓存，价格每天更新。</li>
+        <li>评测等级、好评率、评测数：Steam 用户评测汇总，每周更新。</li>
+        <li>总时长、最近两周、最近游玩：你同步游戏库时从 Steam 读取。</li>
+        <li>成就进度：打开详情页时才去读，要求游戏详情公开，缓存 6 小时。</li>
+        <li>头像和昵称：登录时从 Steam 读取。</li>
+      </ul>
+    </details>
+    <p class="foot">本站与 Valve 和 Steam 无关。</p>
+  </div>
+</section>
+
+<div class="ov" id="ovShare">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="分享图">
+    <div class="sh"><b>分享图</b><button id="shClose">关闭</button></div>
+    <div class="opts"><label><input type="checkbox" id="oH" checked> 显示游玩时长</label><label><input type="checkbox" id="oV" checked> 显示总价值</label></div>
+    <div id="shot"></div>
+    <p class="note">长按或右键图片保存。</p>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

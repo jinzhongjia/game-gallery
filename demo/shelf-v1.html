@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>游戏陈列馆演示</title>
+<meta name="claude:search" content="一个用示例数据做的游戏收藏墙演示网站。每款游戏是一个摆在木架上的实体光盘盒，盒子上贴着价格标签和好评徽章，没玩过的还带塑封膜。可以排序筛选、切换光盘盒、卡带、软盘外观，点开看详情，并生成一张分享图片。类似把数字游戏库做成实体收藏展柜。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Bungee&family=Cinzel:wght@700&family=Noto+Sans+SC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--wall:light-dark(#e9e2d6,#1b2a2f);--wall2:light-dark(#ddd4c5,#16232a);
+--ink:light-dark(#1d1a17,#efe9df);--mute:light-dark(#5e564c,#a9b3b2);
+--wood:#8a5a32;--wood2:#6b4224;--woodhi:#b07a4a;
+--tag:#ff5a3c;--label:light-dark(#fffdf8,#f4efe6);--labelink:#1d1a17;
+--panel:light-dark(#fffdf8,#23353b);--line:light-dark(#d3c9b8,#33484f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--wall);color:var(--ink);font:16px/1.55 "Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--tag);outline-offset:2px}
+.band{padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{display:flex;align-items:center;gap:16px;padding-block:14px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:19px;white-space:nowrap}
+.logo i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle,var(--wall) 0 18%,#c9c2b6 19% 24%,transparent 25%),conic-gradient(#ff5a3c,#ffd23f,#3fb8af,#7a6cff,#ff5a3c);display:inline-block}
+.logo small{font-weight:400;color:var(--mute);font-size:13px}
+.sp{flex:1}
+.btn{min-height:44px;padding:0 16px;white-space:nowrap;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-weight:700}
+.btn.pri{background:var(--tag);border-color:var(--tag);color:#fff}
+.chip{display:flex;align-items:center;gap:8px;font-size:14px;white-space:nowrap}
+.chip b{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#3fb8af,#7a6cff);display:inline-block}
+h1{font-size:clamp(28px,4.5vw,46px);line-height:1.05;margin:0;font-weight:900}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 20px;padding-block:22px 10px}
+.top p{margin:4px 0 0;color:var(--mute);font-size:14px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;padding-block:6px 14px}
+.stat b{display:block;font-size:clamp(24px,3.4vw,34px);line-height:1.1;font-weight:900}
+.stat span{font-size:13px;color:var(--mute)}
+.stat.big b{color:var(--tag)}
+.fill{font-size:14px;color:var(--mute);display:flex;align-items:center;gap:10px;padding-bottom:12px}
+.bar{flex:0 0 140px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--tag);width:0;transition:width .2s}
+.labels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;padding-bottom:18px}
+.lab{background:var(--label);color:var(--labelink);padding:12px 14px;border-radius:2px;box-shadow:0 2px 0 rgba(0,0,0,.12),0 8px 18px rgba(0,0,0,.12);text-align:left;border:0;min-height:44px}
+.lab small{display:block;font-size:13px;color:#7b7163}
+.lab strong{display:block;font-size:17px;line-height:1.3}
+.lab em{font-style:normal;font-size:14px;color:#c2381f;font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding-block:4px 16px;font-size:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;min-height:40px;padding:0 12px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--wall);font-weight:700}
+select{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--panel);padding:0 10px;font-size:16px}
+/* 展墙 */
+.hall{background:linear-gradient(var(--wall2),var(--wall));padding-block:8px 36px}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.shelf.spines{grid-template-columns:repeat(auto-fill,minmax(36px,1fr))}
+.slot{position:relative;border:0;background:none;padding:18px 9px 22px;display:flex;align-items:flex-end;justify-content:center}
+.slot::after{content:"";position:absolute;left:0;right:0;bottom:0;height:16px;background:linear-gradient(var(--woodhi),var(--wood) 30%,var(--wood2));box-shadow:0 6px 10px rgba(0,0,0,.25)}
+.case{position:relative;width:100%;aspect-ratio:.72;border-radius:3px;transition:transform .2s;box-shadow:6px 6px 0 rgba(0,0,0,.18),0 2px 4px rgba(0,0,0,.3);background:#111;padding:3px 3px 3px 9px}
+.case::before{content:"";position:absolute;left:0;top:0;bottom:0;width:9px;border-radius:3px 0 0 3px;background:linear-gradient(90deg,#050505,#2b2b2b 60%,#111)}
+@media(hover:hover){.slot:hover .case{transform:translateY(-6px)}}
+.art{position:relative;height:100%;border-radius:1px;overflow:hidden;background:linear-gradient(160deg,var(--a),var(--b));display:flex;align-items:flex-end;padding:8px}
+.art::before{content:"";position:absolute;inset:0}
+.p0::before{background:radial-gradient(circle at 68% 30%,rgba(255,255,255,.55) 0 16%,transparent 17%)}
+.p1::before{background:repeating-linear-gradient(135deg,rgba(255,255,255,.14) 0 10px,transparent 10px 24px)}
+.p2::before{background:linear-gradient(transparent 58%,rgba(0,0,0,.38) 58%)}
+.p3::before{background:radial-gradient(circle at 50% 42%,transparent 0 22%,rgba(255,255,255,.3) 23% 29%,transparent 30%)}
+.art::after{content:"";position:absolute;inset:0;opacity:var(--wear);background:repeating-linear-gradient(72deg,transparent 0 13px,rgba(255,255,255,.5) 13px 14px,transparent 14px 31px),repeating-linear-gradient(-20deg,transparent 0 21px,rgba(0,0,0,.35) 21px 22px,transparent 22px 40px)}
+.t{position:relative;z-index:1;color:#fff;line-height:1.08;text-shadow:0 2px 0 rgba(0,0,0,.35);overflow-wrap:break-word;word-break:normal}
+.f0{font-family:"Archivo Black","Noto Sans SC",sans-serif}
+.f1{font-family:Bungee,"Noto Sans SC",sans-serif}
+.f2{font-family:Cinzel,"Noto Sans SC",serif;font-weight:700}
+.tag{position:absolute;z-index:3;top:-8px;right:-6px;background:var(--tag);color:#fff;font-weight:900;font-size:13px;line-height:1;padding:6px 7px;border-radius:3px;transform:rotate(6deg);box-shadow:0 2px 3px rgba(0,0,0,.3);white-space:nowrap}
+.tag s{font-weight:400;opacity:.8;margin-right:3px}
+.tag.wait{background:#7d7a73;animation:pulse 1s infinite}
+.rate{position:absolute;z-index:2;left:6px;top:6px;font-size:13px;line-height:1.4;font-weight:700;padding:0 6px;border-radius:9px;color:#1d1a17;background:#ddd}
+.r0{background:#f0c24b}.r1{background:#8fd39b}.r2{background:#b9d2e3}.r3{background:#c9c3b9}.r4{background:#f1a08f}
+.sealed .art{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.sealed .wrapf{position:absolute;inset:3px 3px 3px 9px;z-index:2;background:linear-gradient(115deg,transparent 28%,rgba(255,255,255,.42) 36%,transparent 44%,transparent 66%,rgba(255,255,255,.22) 70%,transparent 76%);pointer-events:none}
+.sealed .wrapf::after{content:"未拆封";position:absolute;right:6px;top:30%;font-size:13px;font-weight:700;color:#1d1a17;background:#ffd23f;padding:1px 6px;border-radius:2px;transform:rotate(-8deg)}
+/* 卡带 */
+.cart .case{aspect-ratio:.86;border-radius:8px 8px 3px 3px;background:#3b3b40;padding:16px 8px 10px}
+.cart .case::before{left:20%;right:20%;top:5px;width:auto;height:5px;border-radius:3px;background:repeating-linear-gradient(90deg,#222 0 4px,#55555b 4px 7px)}
+.cart .sealed .wrapf{inset:16px 8px 10px}
+/* 软盘 */
+.floppy .case{aspect-ratio:.94;border-radius:3px 12px 3px 3px;background:#26272b;padding:30% 9px 9px}
+.floppy .case::before{left:26%;right:22%;top:0;width:auto;height:27%;border-radius:0 0 2px 2px;background:linear-gradient(90deg,#b9bcc2,#e8e9ec 45%,#a3a6ad);box-shadow:inset 18px 0 0 -12px #26272b}
+.floppy .art{border-radius:2px}
+.floppy .sealed .wrapf{inset:30% 9px 9px}
+/* 书脊 */
+.spine{width:100%;height:190px;border-radius:2px;background:linear-gradient(90deg,rgba(0,0,0,.35),transparent 18%,transparent 82%,rgba(0,0,0,.35)),var(--a);position:relative;writing-mode:vertical-rl;color:#fff;font-weight:700;font-size:14px;padding:30px 0 8px;display:flex;align-items:center;box-shadow:3px 4px 0 rgba(0,0,0,.2);overflow:hidden;text-shadow:0 1px 0 rgba(0,0,0,.4)}
+.spine::before{content:"";position:absolute;top:0;left:0;right:0;height:22px;background:var(--b)}
+.spines .slot{padding-inline:2px}
+.spines .slot:nth-child(3n) .spine{height:178px}.spines .slot:nth-child(5n) .spine{height:198px}
+@media(hover:hover){.spines .slot:hover .spine{transform:translateY(-8px)}}
+.spine.sealed::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 30%,rgba(255,255,255,.35) 40%,transparent 50%)}
+/* 浮层 */
+.ov{position:fixed;inset:0;z-index:20;background:rgba(10,14,16,.62);display:none;align-items:center;justify-content:center;padding:16px}
+.ov.on{display:flex}
+.dlg{background:var(--panel);color:var(--ink);border-radius:12px;max-width:760px;width:100%;max-height:calc(100% - 16px);overflow:auto;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.dlg h2{margin:0 0 6px;font-size:26px;line-height:1.15}
+.dlg p{margin:6px 0}
+.x{float:right;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:none;font-size:20px}
+.det{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:24px;align-items:center}
+.stage{position:relative;padding:10px 40px 10px 0}
+.stage .case{transform:none}
+.disc{position:absolute;z-index:0;top:12%;right:0;width:74%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--panel) 0 9%,#d8d8dc 10% 15%,transparent 16%),conic-gradient(from 30deg,rgba(255,255,255,.75),transparent 15%,rgba(255,255,255,.55) 30%,transparent 48%,rgba(255,255,255,.7) 65%,transparent 82%,rgba(255,255,255,.75)),linear-gradient(135deg,var(--a),var(--b));box-shadow:0 4px 10px rgba(0,0,0,.3);transform:translateX(-40%);transition:transform .6s ease-out}
+.ov.on .disc{transform:translateX(0)}
+.stage .case{position:relative;z-index:1}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:14px 0 0}
+dt{color:var(--mute);font-size:14px}dd{margin:0;font-weight:700}
+dd s{color:var(--mute);font-weight:400;margin-right:6px}
+.off{background:var(--tag);color:#fff;font-size:13px;padding:1px 6px;border-radius:3px;margin-left:6px}
+.opts{display:flex;flex-wrap:wrap;gap:10px 20px;margin:12px 0}
+.opts label{display:flex;align-items:center;gap:6px;min-height:44px}
+.opts input{width:20px;height:20px;accent-color:var(--tag)}
+.shot{margin-top:12px;text-align:center}
+.shot img{max-width:100%;max-height:60vh;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.link{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.link code{background:var(--wall);padding:8px 10px;border-radius:6px;font-size:14px}
+.note{font-size:13px;color:var(--mute)}
+.steps{margin:10px 0;padding-left:22px}.steps li{margin:4px 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+/* 未登录 */
+.land{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px;align-items:center;padding-block:clamp(30px,6vw,80px)}
+.land p{font-size:17px;color:var(--mute);max-width:32em}
+.mini{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.toast{position:fixed;z-index:30;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--wall);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px)}
+.toast.on{opacity:1}
+footer{border-top:1px solid var(--line);padding-block:20px 30px;font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+@keyframes pulse{50%{opacity:.55}}
+@media(max-width:760px){.shelf{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.det,.land{grid-template-columns:minmax(0,1fr)}.stage{max-width:220px;margin:0 auto}.logo small,.chip span{display:none}header{gap:10px}.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.labels{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lab{padding:10px}.lab strong{font-size:15px}.bar{flex-basis:70px}.top{padding-top:16px}}
+@media(max-width:520px){.shelf{grid-template-columns:repeat(2,minmax(0,1fr))}.slot{padding:18px 10px 22px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="logo"><i></i>陈列馆 <small>暂定名 · 演示版</small></div>
+  <div class="sp"></div>
+  <div id="who" class="chip"><b></b><span>示例玩家</span><button class="btn" id="logout">退出</button></div>
+  <button class="btn pri" id="login" hidden>通过 Steam 登录</button>
+</header>
+
+<main>
+<section id="landing" class="band" hidden>
+  <div class="wrap land">
+    <div>
+      <h1>把你的游戏库，摆成一面实体收藏墙</h1>
+      <p>用 Steam 账号登录，每款游戏变成架子上的一个光盘盒，贴着当前价格和好评等级。没玩过的还带着塑封膜。排好了就生成一张图分享出去。</p>
+      <div class="row"><button class="btn pri" id="login2">通过 Steam 登录</button></div>
+      <p class="note">我们只拿到你的 SteamID，不经手 Steam 密码。</p>
+    </div>
+    <div class="mini" id="mini"></div>
+  </div>
+</section>
+
+<section id="app">
+  <div class="band"><div class="wrap">
+    <div class="top">
+      <div><h1>示例玩家的陈列馆</h1><p id="sync">刚刚同步 · 40 款游戏</p></div>
+      <div class="sp"></div>
+      <button class="btn" id="refresh">刷新</button>
+      <button class="btn pri" id="share">分享</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="fill" id="fillst"><span class="bar"><i id="fillbar"></i></span><span id="filltxt"></span></div>
+    <div class="labels" id="labels"></div>
+    <div class="ctl">
+      <label>排序 <select id="sort">
+        <option value="h">游玩时长</option><option value="p">当前价格</option><option value="r">好评率</option><option value="y">发售年份</option><option value="n">名称</option>
+      </select></label>
+      <div class="seg" id="filter" role="group" aria-label="筛选">
+        <button data-v="all" aria-pressed="true">全部</button><button data-v="played" aria-pressed="false">玩过</button><button data-v="sealed" aria-pressed="false">未拆封</button>
+      </div>
+      <div class="seg" id="skin" role="group" aria-label="外观">
+        <button data-v="disc" aria-pressed="true">光盘盒</button><button data-v="cart" aria-pressed="false">卡带</button><button data-v="floppy" aria-pressed="false">软盘</button>
+      </div>
+      <div class="seg" id="view" role="group" aria-label="视图">
+        <button data-v="face" aria-pressed="true">封面</button><button data-v="spine" aria-pressed="false">书脊</button>
+      </div>
+    </div>
+  </div></div>
+  <div class="hall band"><div class="wrap"><div class="shelf" id="shelf"></div></div></div>
+</section>
+</main>
+
+<footer class="band"><div class="wrap">示例数据：游戏名是真实的，价格、评分、时长和封面都是演示用的虚构内容。本站与 Valve 和 Steam 无关。</div></footer>
+
+<div class="ov" id="ovDet"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dName"><button class="x" data-close aria-label="关闭">×</button><div class="det"><div class="stage" id="dStage"></div><div><h2 id="dName"></h2><div class="note" id="dSub"></div><dl id="dList"></dl></div></div></div></div>
+
+<div class="ov" id="ovShare"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="sTitle"><button class="x" data-close aria-label="关闭">×</button>
+  <h2 id="sTitle">生成分享图</h2>
+  <div class="opts">
+    <div class="seg" id="tpl" role="group" aria-label="尺寸"><button data-v="v" aria-pressed="true">竖版 1080×1350</button><button data-v="h" aria-pressed="false">横版 1200×630</button></div>
+  </div>
+  <div class="opts">
+    <label><input type="checkbox" id="oName" checked> 显示昵称</label>
+    <label><input type="checkbox" id="oHours" checked> 显示时长</label>
+    <label><input type="checkbox" id="oValue" checked> 显示总价值</label>
+  </div>
+  <button class="btn pri" id="gen">生成图片</button>
+  <div class="shot" id="shot"></div>
+  <div class="link" id="slink" hidden><code>https://你的域名/s/k3f9xq</code><button class="btn" id="copy">复制链接</button><span class="note">示意链接：真实版本会生成一个只读的分享页</span></div>
+</div></div>
+
+<div class="ov" id="ovLogin"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="lTitle"><button class="x" data-close aria-label="关闭">×</button>
+  <h2 id="lTitle">登录</h2>
+  <p>真实版本会跳转到 Steam 官方登录页面，登录后只把你的 SteamID 交给我们，我们不经手密码。</p>
+  <p class="note">这个演示没有接 Steam，用一个示例账号代替。</p>
+  <div class="row"><button class="btn pri" id="demoIn">用示例账号进入</button><button class="btn" id="demoPriv">看看库不公开时的样子</button></div>
+</div></div>
+
+<div class="ov" id="ovPriv"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="pTitle"><button class="x" data-close aria-label="关闭">×</button>
+  <h2 id="pTitle">读不到你的游戏库</h2>
+  <p>你的 Steam 资料里，“游戏详情”不是公开的，所以 Steam 不会把游戏列表给我们。“仅好友可见”对我们来说也等于不公开。</p>
+  <ol class="steps"><li>在 Steam 里打开你的个人资料，点“编辑个人资料”</li><li>进入“隐私设置”</li><li>把“游戏详情”改成“公开”</li><li>回到这里点“刷新”</li></ol>
+  <p class="note">刷新完以后可以再改回私密，已经摆好的展墙和分享图都还在，只是不能再更新。</p>
+  <div class="row"><button class="btn pri" id="privOk">我改好了，再试一次</button></div>
+</div></div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const G=[
+["Hades",187,92,92,0,98,93,2020,"动作"],["Hollow Knight",64,48,48,0,98,87,2017,"类银河战士"],["Stardew Valley",212,48,48,0,98,89,2016,"模拟"],
+["Elden Ring",156,298,298,0,92,94,2022,"动作角色扮演"],["Baldur's Gate 3",98,298,298,0,96,96,2023,"角色扮演"],["The Witcher 3",74,38,127,70,96,93,2015,"角色扮演"],
+["Cyberpunk 2077",41,149,298,50,86,86,2020,"角色扮演"],["Celeste",12,70,70,0,97,92,2018,"平台跳跃"],["Slay the Spire",301,80,80,0,97,89,2019,"卡牌"],
+["Outer Wilds",0,70,70,0,95,85,2020,"探索"],["Disco Elysium",0,116,116,0,92,91,2019,"角色扮演"],["Terraria",88,36,36,0,97,83,2011,"沙盒"],
+["Portal 2",15,37,37,0,99,95,2011,"解谜"],["Half-Life 2",9,37,37,0,97,96,2004,"射击"],["Dota 2",1320,0,0,0,81,90,2013,"MOBA"],
+["Counter-Strike 2",640,0,0,0,82,null,2023,"射击"],["Red Dead Redemption 2",0,249,249,0,91,93,2019,"动作冒险"],["Sekiro",3,268,268,0,95,88,2019,"动作"],
+["Monster Hunter: World",233,99,99,0,88,88,2018,"动作"],["Black Myth: Wukong",61,268,268,0,96,82,2024,"动作"],["Hogwarts Legacy",0,74.5,298,75,91,84,2023,"动作冒险"],
+["Dead Cells",37,80,80,0,96,89,2018,"类 Rogue"],["Cuphead",6,50,50,0,96,88,2017,"平台跳跃"],["Valheim",120,70,70,0,93,null,2021,"生存"],
+["It Takes Two",22,198,198,0,95,88,2021,"合作"],["Civilization VI",410,19.9,199,90,87,88,2016,"策略"],["Factorio",540,100,100,0,98,90,2020,"自动化"],
+["RimWorld",260,110,110,0,98,87,2018,"模拟"],["Undertale",8,36,36,0,96,92,2015,"角色扮演"],["Inscryption",0,70,70,0,96,85,2021,"卡牌"],
+["Return of the Obra Dinn",0,70,70,0,96,89,2018,"解谜"],["Death Stranding",0,249,249,0,90,86,2020,"动作冒险"],["Palworld",45,108,108,0,93,null,2024,"生存"],
+["Apex Legends",75,0,0,0,61,null,2020,"射击"],["Ori and the Will of the Wisps",14,78,78,0,97,90,2020,"平台跳跃"],["Hades II",33,108,108,0,95,null,2025,"动作"],
+["Balatro",120,58,58,0,97,90,2024,"卡牌"],["Vampire Survivors",52,24,24,0,97,86,2022,"类 Rogue"],["Sea of Stars",0,116,116,0,88,88,2023,"角色扮演"],["Satisfactory",0,140,140,0,96,null,2024,"自动化"]
+].map((a,i)=>{const[n,h,p,o,d,r,m,y,g]=a;let k=0;for(const c of n)k=(k*31+c.charCodeAt(0))>>>0;const hu=k%360;
+return{i,n,h,p,o,d,r,m,y,g,a:`hsl(${hu} 62% 46%)`,b:`hsl(${(hu+50+k%90)%360} 70% 22%)`,pat:k%4,f:(k>>4)%3}});
+
+const S={filled:new Set(),sort:"h",filter:"all",skin:"disc",view:"face",tpl:"v",timer:0};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>"¥"+(v%1?v.toFixed(2):v.toLocaleString("zh-CN"));
+const tier=r=>r>=95?["好评如潮",0]:r>=80?["特别好评",1]:r>=70?["多半好评",2]:r>=40?["褒贬不一",3]:["多半差评",4];
+const hrs=h=>h.toLocaleString("zh-CN")+" 小时";
+/* 字号：按名字长度和最长的单词算，保证在手机两列宽度里不把单词拆开 */
+const fsz=g=>{const w=Math.max(...g.n.split(/[\s-]/).map(x=>x.length)),k=g.f===1?.8:g.f===2?.72:.66;return Math.max(13,Math.min(g.n.length>16?14:g.n.length>10?16:18,Math.floor(122/(w*k))))};
+
+function caseHtml(g,big){
+  const on=S.filled.has(g.i)||big;
+  const price=!on?'<span class="tag wait">…</span>':g.p===0?'<span class="tag">免费</span>':`<span class="tag">${g.d?`<s>${money(g.o)}</s>`:""}${money(g.p)}</span>`;
+  const t=tier(g.r);
+  return `<div class="case${g.h===0?" sealed":""}" style="--a:${g.a};--b:${g.b};--wear:${Math.min(g.h/700,.5).toFixed(2)}"><div class="art p${g.pat}">${on?`<span class="rate r${t[1]}">${g.r}%</span>`:""}<span class="t f${g.f}" style="font-size:${fsz(g)}px">${esc(g.n)}</span></div><span class="wrapf"></span>${price}</div>`;
+}
+function spineHtml(g){return `<div class="spine${g.h===0?" sealed":""}" style="--a:${g.a};--b:${g.b}">${esc(g.n)}</div>`}
+
+function list(){
+  let l=G.filter(g=>S.filter==="all"||(S.filter==="played"?g.h>0:g.h===0));
+  const f={h:(a,b)=>b.h-a.h,p:(a,b)=>b.p-a.p,r:(a,b)=>b.r-a.r,y:(a,b)=>b.y-a.y,n:(a,b)=>a.n.localeCompare(b.n)}[S.sort];
+  return l.sort(f);
+}
+function renderShelf(){
+  const sh=$("shelf");
+  sh.className="shelf "+(S.view==="spine"?"spines":S.skin);
+  sh.innerHTML=list().map(g=>`<button class="slot" data-i="${g.i}" aria-label="${esc(g.n)}">${S.view==="spine"?spineHtml(g):caseHtml(g)}</button>`).join("");
+}
+function renderStats(){
+  const f=G.filter(g=>S.filled.has(g.i));
+  const val=f.reduce((s,g)=>s+g.p,0),played=G.filter(g=>g.h>0).length,h=G.reduce((s,g)=>s+g.h,0);
+  const done=S.filled.size===G.length;
+  $("stats").innerHTML=[
+    [money(Math.round(val)),done?"估算总价值（按今天的标价）":"估算总价值（还在补价格）","big"],
+    [G.length,"款游戏",""],[Math.round(played/G.length*100)+"%","开封率",""],[h.toLocaleString("zh-CN"),"小时总时长",""]
+  ].map(([b,s,c])=>`<div class="stat ${c}"><b>${b}</b><span>${s}</span></div>`).join("");
+  $("fillbar").style.width=(S.filled.size/G.length*100)+"%";
+  $("filltxt").textContent=done?"价格和评分都补全了":`封面先摆上了，正在排队补价格和评分 ${S.filled.size}/${G.length}`;
+  const best=(fn,pool)=>pool.reduce((a,b)=>fn(b)>fn(a)?b:a,pool[0]);
+  const pool=f.length?f:G;
+  const sealed=pool.filter(g=>g.h===0);
+  const L=[["镇馆之宝",best(g=>g.h,G),g=>"游玩 "+hrs(g.h)],["最贵藏品",best(g=>g.p,pool),g=>S.filled.has(g.i)?"现价 "+money(g.p):"价格补全中"],
+    ["吃灰最贵",sealed.length?best(g=>g.p,sealed):null,g=>S.filled.has(g.i)?money(g.p)+" · 还没拆封":"还没拆封"],["口碑最好",best(g=>g.r*1000+g.m,pool),g=>S.filled.has(g.i)?tier(g.r)[0]+" "+g.r+"%":"评分补全中"]];
+  $("labels").innerHTML=L.filter(x=>x[1]).map(([k,g,d])=>`<button class="lab" data-i="${g.i}"><small>${k}</small><strong>${esc(g.n)}</strong><em>${esc(d(g))}</em></button>`).join("");
+}
+function updateSlot(i){
+  const el=document.querySelector(`#shelf .slot[data-i="${i}"]`);
+  if(el&&S.view!=="spine")el.innerHTML=caseHtml(G[i]);
+}
+function startFill(){
+  clearInterval(S.timer);S.filled.clear();renderShelf();renderStats();
+  const order=G.map(g=>g.i).sort(()=>Math.random()-.5);
+  S.timer=setInterval(()=>{const i=order.shift();if(i===undefined){clearInterval(S.timer);return}S.filled.add(i);updateSlot(i);renderStats()},160);
+}
+
+function open(id){$(id).classList.add("on");const b=$(id).querySelector(".btn,.x");if(b)b.focus()}
+function close(el){el.classList.remove("on")}
+document.querySelectorAll(".ov").forEach(o=>o.addEventListener("click",e=>{if(e.target===o||e.target.closest("[data-close]"))close(o)}));
+document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll(".ov.on").forEach(close)});
+let tt=0;function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),2600)}
+
+function detail(i){
+  const g=G[i],t=tier(g.r),on=S.filled.has(i);
+  $("dStage").innerHTML=`<div class="disc" style="--a:${g.a};--b:${g.b}"></div><div class="shelf ${S.skin}" style="display:block">${caseHtml(g,on)}</div>`;
+  $("dName").textContent=g.n;
+  $("dSub").textContent=`${g.y} 年 · ${g.g}`;
+  const price=g.p===0?"免费":(g.d?`<s>${money(g.o)}</s>${money(g.p)}<span class="off">-${g.d}%</span>`:money(g.p));
+  $("dList").innerHTML=[["游玩时长",g.h?hrs(g.h):"还没玩过，塑封还在"],["当前价格",on?price:"补全中"],["Steam 评价",on?`${t[0]} · ${g.r}% 好评`:"补全中"],["Metacritic",g.m??"暂无"]].map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join("");
+  open("ovDet");
+}
+document.addEventListener("click",e=>{const s=e.target.closest(".slot,.lab");if(s&&s.dataset.i!==undefined&&!s.closest("#mini"))detail(+s.dataset.i)});
+
+function seg(id,key,after){$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S[key]=b.dataset.v;$(id).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));after()})}
+seg("filter","filter",renderShelf);seg("skin","skin",()=>{if(S.view==="spine"){S.view="face";$("view").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.v==="face"))}renderShelf()});
+seg("view","view",renderShelf);seg("tpl","tpl",()=>{$("shot").innerHTML="";$("slink").hidden=true});
+$("sort").addEventListener("change",e=>{S.sort=e.target.value;renderShelf()});
+$("refresh").addEventListener("click",()=>{toast("真实版本里每 10 分钟可以刷新一次，这里重新演示一遍补数据");startFill()});
+
+function signedIn(on){$("landing").hidden=on;$("app").hidden=!on;$("who").hidden=!on;$("login").hidden=on}
+$("logout").addEventListener("click",()=>{clearInterval(S.timer);signedIn(false);
+  $("mini").innerHTML=G.slice(0,8).map(g=>`<div class="slot">${caseHtml({...g,h:0},true)}</div>`).join("")});
+[$("login"),$("login2")].forEach(b=>b.addEventListener("click",()=>open("ovLogin")));
+$("demoIn").addEventListener("click",()=>{close($("ovLogin"));signedIn(true);startFill()});
+$("demoPriv").addEventListener("click",()=>{close($("ovLogin"));open("ovPriv")});
+$("privOk").addEventListener("click",()=>{close($("ovPriv"));signedIn(true);startFill();toast("演示：这次读到了，开始摆架子")});
+
+/* 分享图：真实版本也是在浏览器里画，再上传一份当 OG 图 */
+function wrapText(x,s,w){const out=[];let line="";for(const ch of s){if(x.measureText(line+ch).width>w&&line){out.push(line);line=ch.trim()?ch:""}else line+=ch}if(line)out.push(line);return out}
+function draw(){
+  const v=S.tpl==="v",W=v?1080:1200,H=v?1350:630,cv=document.createElement("canvas");cv.width=W;cv.height=H;const x=cv.getContext("2d");
+  const bg=x.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#16232a");bg.addColorStop(1,"#1f3036");x.fillStyle=bg;x.fillRect(0,0,W,H);
+  const P=v?72:56,font=(w,s)=>`${w} ${s}px "Noto Sans SC", sans-serif`;
+  x.fillStyle="#efe9df";x.font=font(900,v?64:46);x.fillText(($("oName").checked?"示例玩家的":"我的")+"游戏陈列馆",P,P+(v?60:44));
+  const played=G.filter(g=>g.h>0).length,tot=G.reduce((s,g)=>s+g.h,0),val=G.reduce((s,g)=>s+g.p,0);
+  const parts=[G.length+" 款游戏","开封率 "+Math.round(played/G.length*100)+"%"];if($("oHours").checked)parts.push(tot.toLocaleString("zh-CN")+" 小时");
+  x.font=font(400,v?32:24);x.fillStyle="#a9b3b2";x.fillText(parts.join(" · "),P,P+(v?112:82));
+  let top=P+(v?150:104);
+  if($("oValue").checked){x.fillStyle="#ff5a3c";x.font=font(900,v?84:52);x.fillText(money(Math.round(val)),P,top+(v?84:52));x.font=font(400,v?26:20);x.fillStyle="#a9b3b2";x.fillText("估算总价值，按今天的标价",P+(v?0:x.measureText(money(Math.round(val))).width+0),top+(v?124:80));top+=v?160:96}
+  const cols=v?4:8,rows=v?3:1,gap=v?28:18,cw=(W-P*2-gap*(cols-1))/cols,ch=cw/.72,picks=[...G].sort((a,b)=>b.h-a.h).slice(0,cols*rows);
+  picks.forEach((g,k)=>{const c=k%cols,r=Math.floor(k/cols),X=P+c*(cw+gap),Y=top+20+r*(ch+46);
+    x.fillStyle="#111";x.fillRect(X,Y,cw,ch);const gr=x.createLinearGradient(X,Y,X+cw,Y+ch);gr.addColorStop(0,g.a);gr.addColorStop(1,g.b);x.fillStyle=gr;x.fillRect(X+8,Y+3,cw-11,ch-6);
+    x.fillStyle="rgba(255,255,255,.4)";x.beginPath();x.arc(X+cw*.66,Y+ch*.3,cw*.16,0,7);x.fill();
+    x.fillStyle="#fff";x.font=font(900,v?26:17);const ls=wrapText(x,g.n,cw-26).slice(0,3);ls.forEach((l,j)=>x.fillText(l,X+16,Y+ch-14-(ls.length-1-j)*(v?30:20)));
+    if($("oHours").checked){x.font=font(700,v?22:14);x.fillStyle="#ffd23f";x.fillText(hrs(g.h),X+16,Y+(v?34:22))}
+    x.fillStyle="#8a5a32";x.fillRect(X-gap/2,Y+ch,cw+gap,v?16:10)});
+  x.font=font(400,v?22:16);x.fillStyle="#7d8a8b";x.fillText("演示图 · 示例数据 · 与 Valve 和 Steam 无关",P,H-(v?44:24));
+  return cv.toDataURL("image/png");
+}
+$("share").addEventListener("click",()=>{$("shot").innerHTML="";$("slink").hidden=true;open("ovShare")});
+$("gen").addEventListener("click",async()=>{try{await document.fonts.ready}catch(e){}
+  $("shot").innerHTML=`<img alt="分享图预览" src="${draw()}"><p class="note">长按或右键保存图片。真实版本会同时生成下面这个分享链接。</p>`;$("slink").hidden=false});
+$("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText("https://你的域名/s/k3f9xq");toast("已复制示意链接")}catch(e){toast("这个窗口不让复制，真实版本里可以")}});
+
+signedIn(true);startFill();
+}
+</script>
+</body>
+</html>

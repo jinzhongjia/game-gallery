@@ -1,0 +1,58 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "game-gallery",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // 前端静态页面。/api、/auth、/img、/debug 先进 Worker，其余直接走静态资源（免费、不计请求数）
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/auth/*", "/img", "/debug/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "game-gallery-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // 后台补价格和评分。并发固定为 1，配合 Durable Object 令牌桶，全站对 Steam 商店的速率可控
+  "queues": {
+    "producers": [{ "binding": "FILL_QUEUE", "queue": "game-gallery-fill" }],
+    "consumers": [
+      {
+        "queue": "game-gallery-fill",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "max_concurrency": 1,
+        "retry_delay": 60
+      }
+    ]
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "RATE_LIMITER", "class_name": "SteamRateLimiter" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SteamRateLimiter"] }],
+
+  // 每 30 分钟刷新最旧的价格和评分
+  "triggers": { "crons": ["*/30 * * * *"] },
+
+  "vars": {
+    "DEFAULT_CC": "cn",
+    "STORE_LANG": "schinese",
+    // 每个队列消息里放几个 appid。免费版每次调用最多 50 个子请求，每个游戏要 2 次 fetch + 1 次令牌申请
+    "APPIDS_PER_MESSAGE": "12",
+    // 全站对 Steam 商店的最小请求间隔（毫秒）。1500 ≈ 每 5 分钟 200 次
+    "STORE_MIN_INTERVAL_MS": "1500"
+  }
+  // 机密（不要写在这里），用 wrangler secret put 设置：
+  //   STEAM_API_KEY  - Steam Web API key
+  //   DEBUG_TOKEN    - 可选，设置后才开放 /debug/probe 测限流接口
+}
