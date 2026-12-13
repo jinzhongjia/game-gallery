@@ -70,7 +70,7 @@ export function Stage() {
           <div class="empty" id="empty">{st.games.length ? "这个筛选下没有游戏" : "你的游戏库里还没有游戏"}</div>
         </Show>
         <Show when={!off()}>
-          <p class="hint" id="hint" classList={{ off: !st.hint().on }}>{st.hint().text}</p>
+          <div class="tip" id="tip" role="status" classList={{ off: !st.hint().on }}>{st.hint().text}</div>
           <button class="nav prev" id="prev" aria-label="上一款" onClick={() => st.gl()?.step(-1)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
           <button class="nav next" id="next" aria-label="下一款" onClick={() => st.gl()?.step(1)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
           <div class="pill lay" id="lay" role="group" aria-label="摆放方式">
@@ -83,6 +83,7 @@ export function Stage() {
           <Show when={st.insp()}>
             <div class="pill ibar" id="ibar">
               <Show when={st.skin() === "case"}><button id="iOpen" onClick={() => st.gl()?.setOpen(!st.lidOpen())}>{st.lidOpen() ? "合上" : "打开盒子"}</button></Show>
+              <Show when={st.skin() === "disc"}><button id="iFlip" onClick={() => st.gl()?.flip()}>翻面</button></Show>
               <button class="pri" id="iMore" onClick={() => { const gi = curGi(); if (gi !== undefined) openDetail(gi) }}>查看详情</button>
               <button id="iBack" onClick={() => st.gl()?.exitInspect()}>放回去</button>
             </div>

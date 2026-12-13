@@ -51,7 +51,7 @@ export class Gallery {
   /* 当前列表（筛选后的游戏下标）和浏览状态 */
   F: number[] = []; fi = new Map<number, number>();
   skin: Skin = "cart"; lay: Lay = "row";
-  pos = 0; goal = 0; cur = 0; insp = false; rx = 0; ry = 0; sw = 0; amp = 0; lastRot = -9; open = 0; openGoal = 0;
+  pos = 0; goal = 0; cur = 0; insp = false; rx = 0; ry = 0; ryTo: number | null = null; sw = 0; amp = 0; lastRot = -9; open = 0; openGoal = 0;
 
   private renderer: T.WebGLRenderer; private scene = new T.Scene(); private camera = new T.PerspectiveCamera(30, 1, .1, 80);
   private ray = new T.Raycaster(); private ndc = new T.Vector2(); private floor: T.Mesh;
@@ -117,11 +117,14 @@ export class Gallery {
     const it = this.items[this.F[this.cur]!]; if (it && it.mirSkin !== this.skin) this.ensureBody(it);
     Object.assign(this, { insp: true, rx: 0, ry: 0, sw: 0, amp: 0, lastRot: -9, open: 0, openGoal: 0, goal: Math.round(this.pos) });
     if (it) this.ensureBack(it);
-    this.ev.onInspect(true); this.ev.onOpen(false); this.ev.onHint(this.skin === "disc" ? "拖动转一转，翻过来看数据面上的刻图 · 点空白处放回去" : "拖动转一转 · 点空白处放回去", 3500);
+    // 不弹提示：下面的按钮已经说明能做什么（翻面、查看详情、放回去）
+    this.ryTo = null; this.ev.onInspect(true); this.ev.onOpen(false); this.ev.onHint(null);
     clearTimeout(this.openT); if (this.skin === "case") this.openT = window.setTimeout(() => { if (this.insp && this.skin === "case") this.setOpen(true) }, 650);
   }
   exitInspect() { if (!this.insp) return; this.insp = false; clearTimeout(this.openT); this.openGoal = 0; this.ev.onInspect(false) }
   setOpen(v: boolean) { this.openGoal = v ? 1 : 0; this.ev.onOpen(v) }
+  /** 拿近看时转半圈，看背面（光盘就是彩虹数据面上的刻图） */
+  flip() { if (!this.insp) return; this.ryTo = Math.round(this.ry / PI) * PI + PI; this.lastRot = performance.now() / 1000 }
   /* 封面图到了或数据更新了：丢掉这款已经画好的贴图，下一帧重画 */
   invalidate(g: Game) { A.forgetArt(g); this.release(g) }
   canvasEl() { return this.canvas }
@@ -304,6 +307,7 @@ export class Gallery {
     const op = ease(this.open), isCase = this.skin === "case", wE = D.w * (isCase ? 1 + op * 1.02 : 1), cam = this.camera;
     const dI = Math.max(D.h * 1.6 / (2 * TAN), wE * 1.3 / (2 * TAN * cam.aspect));
     this.V1.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    if (this.ryTo !== null) { this.ry += (this.ryTo - this.ry) * .14; this.lastRot = performance.now() / 1000; if (Math.abs(this.ryTo - this.ry) < .004) { this.ry = this.ryTo; this.ryTo = null } }
     this.Q1.setFromAxisAngle(AX.y, this.ry + Math.sin(this.sw * .7) * .55); this.Q2.setFromAxisAngle(AX.x, this.rx); o.q.copy(cam.quaternion).multiply(this.Q1).multiply(this.Q2);
     this.V2.set(isCase ? -op * D.w * .5 : 0, D.h / 2, 0).applyQuaternion(o.q); o.p.copy(this.camP).addScaledVector(this.V1, dI).sub(this.V2);
     o.s = 1; o.vis = true; o.mir = false; this.shp(o, o.p.x, o.p.z, 0, 1, 1, 0);
@@ -392,7 +396,7 @@ export class Gallery {
       if (!this.insp && d.ax === "y") { d.down = false; return }
       d.on = true; this.canvas.classList.add("grab"); this.ev.onHint(null);
     }
-    if (this.insp) { this.ry += dx * .011; this.rx = clamp(this.rx + dy * .007, -1, 1); this.lastRot = performance.now() / 1000; return }
+    if (this.insp) { this.ryTo = null; this.ry += dx * .011; this.rx = clamp(this.rx + dy * .007, -1, 1); this.lastRot = performance.now() / 1000; return }
     this.pos -= dx / this.pxu(); if (this.lay !== "ring") this.pos = clamp(this.pos, -.45, this.F.length - .55);
     const now = performance.now(); d.hist.push([now, this.pos]); while (d.hist.length > 2 && now - d.hist[0]![0] > 120) d.hist.shift();
   }
