@@ -432,9 +432,95 @@ describe("library", () => {
     const res = await call(env, "/api/me", { method: "DELETE", cookie: session, headers: { origin: ORIGIN } });
     expect(res.status).toBe(200);
     const db = (env.DB as unknown as { raw: import("node:sqlite").DatabaseSync }).raw;
-    for (const t of ["users", "sessions", "libraries", "user_games", "achievements"]) {
+    for (const t of ["users", "sessions", "libraries", "library_fills", "user_games", "achievements"]) {
       expect((db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n).toBe(0);
     }
+  });
+
+  it("supports switching between zh and en with separate localized metadata and regional prices", async () => {
+    const { env, sent } = makeEnv();
+    // 让假 Steam 按 language/country_code 返回对应语言的标题、简介、标签、评测等级和价格
+    steam["api.steampowered.com/IStoreBrowseService/GetItems/v1/"] = (u) => {
+      const input = JSON.parse(u.searchParams.get("input_json")!) as {
+        ids: { appid: number }[];
+        context: { language: string; country_code: string };
+      };
+      const isEn = input.context.language === "english";
+      return Response.json({
+        response: {
+          store_items: input.ids.map(({ appid }) => {
+            if (appid === 620 && isEn) {
+              return {
+                item_type: 0,
+                id: 620,
+                appid: 620,
+                ...items[620],
+                name: "Portal 2",
+                basic_info: { short_description: "Portal sequel", developers: [{ name: "Valve" }], publishers: ["Valve"] },
+                best_purchase_option: { final_price_in_cents: "199", original_price_in_cents: "999", discount_pct: 80 },
+                reviews: { summary_filtered: { review_count: 621, percent_positive: 99, review_score: 9, review_score_label: "Overwhelmingly Positive" } },
+              };
+            }
+            return { item_type: 0, id: appid, appid, ...(items[appid] ?? { success: 42 }) };
+          }),
+        },
+      });
+    };
+    steam["api.steampowered.com/IStoreService/GetTagList/v1/"] = (u) => {
+      const isEn = u.searchParams.get("language") === "english";
+      return Response.json({
+        response: {
+          version_hash: "x",
+          tags: isEn
+            ? [{ tagid: 19, name: "Action" }, { tagid: 21, name: "Adventure" }, { tagid: 77, name: "Puzzle" }, { tagid: 4182, name: "Singleplayer" }]
+            : [{ tagid: 19, name: "动作" }, { tagid: 21, name: "冒险" }, { tagid: 77, name: "解谜" }, { tagid: 4182, name: "单人" }],
+        },
+      });
+    };
+
+    const session = await login(env);
+    await call(env, "/api/sync?lang=zh", { method: "POST", cookie: session, headers: { origin: ORIGIN } });
+    await drainQueue(env, sent);
+
+    const zhLib = await (await call(env, "/api/library?lang=zh", { cookie: session })).json();
+    expect(zhLib).toMatchObject({ lang: "zh", cc: "cn", pending: 0 });
+    expect(zhLib.games.find((g: { appid: number }) => g.appid === 620)).toMatchObject({
+      genres: "动作、冒险、解谜",
+      short_desc: "传送门续作",
+      price: { currency: "CNY", final: 740, formatted: "¥ 7.40" },
+      reviews: { score_desc: "好评如潮" },
+    });
+
+    // 切到英文：不受中文入队节流阻塞，立刻入队英文 + 美区价格
+    let enLib = await (await call(env, "/api/library?lang=en", { cookie: session })).json();
+    expect(enLib).toMatchObject({ lang: "en", cc: "us", pending: 3 });
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent[0]).toMatchObject({ cc: "us", lang: "english" });
+    await drainQueue(env, sent);
+
+    enLib = await (await call(env, "/api/library?lang=en", { cookie: session })).json();
+    expect(enLib).toMatchObject({ lang: "en", cc: "us", pending: 0 });
+    expect(enLib.games.find((g: { appid: number }) => g.appid === 620)).toMatchObject({
+      loaded: true,
+      genres: "Action, Adventure, Puzzle",
+      short_desc: "Portal sequel",
+      price: { currency: "USD", final: 199, formatted: "$ 1.99" },
+      reviews: { score_desc: "Overwhelmingly Positive" },
+    });
+
+    // 切回中文：中文缓存未被英文覆盖
+    const zhAgain = await (await call(env, "/api/library?lang=zh", { cookie: session })).json();
+    expect(zhAgain).toMatchObject({ lang: "zh", cc: "cn", pending: 0 });
+    expect(zhAgain.games.find((g: { appid: number }) => g.appid === 620)).toMatchObject({
+      genres: "动作、冒险、解谜",
+      short_desc: "传送门续作",
+      price: { currency: "CNY", final: 740, formatted: "¥ 7.40" },
+      reviews: { score_desc: "好评如潮" },
+    });
+
+    // 不带 ?lang 时支持 Accept-Language
+    const viaHeader = await (await call(env, "/api/library", { cookie: session, headers: { "accept-language": "en-US,en;q=0.9" } })).json();
+    expect(viaHeader).toMatchObject({ lang: "en", cc: "us", pending: 0 });
   });
 });
 

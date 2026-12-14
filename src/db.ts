@@ -1,4 +1,5 @@
 import { TTL, type Env } from "./env";
+import { joinGenres } from "./i18n";
 import type { AppDetails, OwnedGame, ReviewSummary, StoreItem } from "./steam";
 
 export async function upsertUser(db: D1Database, steamid: string, persona: string | null, avatar: string | null) {
@@ -89,15 +90,17 @@ export async function getLibrary(db: D1Database, steamid: string) {
     .first<LibraryRow>();
 }
 
-/** 这个用户拥有的游戏，连同全站缓存的商店数据，一条查询拿全 */
+/** 这个用户拥有的游戏，连同全站缓存的商店数据（按指定地区和语言），一条查询拿全 */
 const LIBRARY_VIEW_SQL = `
   SELECT g.appid, g.name, g.playtime, g.playtime_2weeks, g.last_played_at, g.icon,
          a.ok, a.header_image, a.cover_image, a.hero_image, a.metacritic, a.metacritic_at, a.is_free,
-         a.updated_at AS details_at, a.developers, a.publishers, a.genres, a.release_year, a.short_desc,
+         a.updated_at AS details_at, a.developers, a.publishers, a.release_year,
+         i.name AS i18n_name, i.genres, i.short_desc, i.updated_at AS i18n_at,
          p.currency, p.initial, p.final, p.discount, p.formatted, p.updated_at AS price_at,
-         r.score, r.score_desc, r.positive, r.negative, r.total, r.updated_at AS reviews_at
+         r.score, i.score_desc, r.positive, r.negative, r.total, r.updated_at AS reviews_at
     FROM user_games g
     LEFT JOIN apps a ON a.appid = g.appid
+    LEFT JOIN app_i18n i ON i.appid = g.appid AND i.lang = ?3
     LEFT JOIN app_prices p ON p.appid = g.appid AND p.cc = ?2
     LEFT JOIN app_reviews r ON r.appid = g.appid
    WHERE g.steamid = ?1`;
@@ -108,10 +111,17 @@ export type LibraryGame = OwnedGame & AppInfo;
  * 读游戏库页面要的全部数据：同步状态和每个游戏的合并数据放进一个 batch，只跑一趟 D1。
  * 前端补数据期间每几秒轮询一次，这里越省越好
  */
-export async function getLibraryView(db: D1Database, steamid: string, cc: string) {
+export async function getLibraryView(db: D1Database, steamid: string, cc: string, lang: string) {
   const [lib, games] = await db.batch([
-    db.prepare(`SELECT visible, game_count, synced_at, fill_queued_at FROM libraries WHERE steamid = ?1`).bind(steamid),
-    db.prepare(LIBRARY_VIEW_SQL).bind(steamid, cc),
+    db
+      .prepare(
+        `SELECT l.visible, l.game_count, l.synced_at, f.queued_at AS fill_queued_at
+           FROM libraries l
+           LEFT JOIN library_fills f ON f.steamid = l.steamid AND f.lang = ?2 AND f.cc = ?3
+          WHERE l.steamid = ?1`,
+      )
+      .bind(steamid, lang, cc),
+    db.prepare(LIBRARY_VIEW_SQL).bind(steamid, cc, lang),
   ]);
   return {
     lib: ((lib!.results as LibraryRow[])[0] ?? null) as LibraryRow | null,
@@ -139,10 +149,12 @@ export interface AppInfo {
   is_free: number | null;
   developers: string | null;
   publishers: string | null;
+  i18n_name: string | null;
   genres: string | null;
   release_year: number | null;
   short_desc: string | null;
   details_at: number | null;
+  i18n_at: number | null;
   currency: string | null;
   initial: number | null;
   final: number | null;
@@ -158,22 +170,24 @@ export interface AppInfo {
 }
 
 /** 一次查询取出一批游戏的全站缓存数据。用 json_each 传数组，避开 D1 每条语句 100 个参数的限制 */
-export async function getAppInfo(db: D1Database, appids: number[], cc: string): Promise<Map<number, AppInfo>> {
+export async function getAppInfo(db: D1Database, appids: number[], cc: string, lang: string): Promise<Map<number, AppInfo>> {
   const out = new Map<number, AppInfo>();
   if (appids.length === 0) return out;
   const { results } = await db
     .prepare(
       `SELECT j.value AS appid,
               a.ok, a.header_image, a.cover_image, a.hero_image, a.metacritic, a.metacritic_at, a.is_free,
-              a.updated_at AS details_at, a.developers, a.publishers, a.genres, a.release_year, a.short_desc,
+              a.updated_at AS details_at, a.developers, a.publishers, a.release_year,
+              i.name AS i18n_name, i.genres, i.short_desc, i.updated_at AS i18n_at,
               p.currency, p.initial, p.final, p.discount, p.formatted, p.updated_at AS price_at,
-              r.score, r.score_desc, r.positive, r.negative, r.total, r.updated_at AS reviews_at
+              r.score, i.score_desc, r.positive, r.negative, r.total, r.updated_at AS reviews_at
          FROM json_each(?1) j
          LEFT JOIN apps a ON a.appid = j.value
+         LEFT JOIN app_i18n i ON i.appid = j.value AND i.lang = ?3
          LEFT JOIN app_prices p ON p.appid = j.value AND p.cc = ?2
          LEFT JOIN app_reviews r ON r.appid = j.value`,
     )
-    .bind(JSON.stringify(appids), cc)
+    .bind(JSON.stringify(appids), cc, lang)
     .all<AppInfo>();
   for (const r of results) out.set(Number(r.appid), r);
   return out;
@@ -181,13 +195,13 @@ export async function getAppInfo(db: D1Database, appids: number[], cc: string): 
 
 /** 哪些游戏需要去商店补数据 */
 export function needsFill(info: AppInfo | undefined, now: number): { details: boolean; reviews: boolean } {
-  const detailsStale =
-    !info || info.details_at === null || now - info.details_at > TTL.details;
-  // 免费游戏和下架游戏没有价格行，以 apps.updated_at 为准
+  const detailsStale = !info || info.details_at === null || now - info.details_at > TTL.details;
+  const i18nStale = !info || info.i18n_at === null || now - info.i18n_at > TTL.details;
+  // 免费游戏和下架游戏没有价格行，以 apps.updated_at / app_i18n.updated_at 为准
   const priceStale =
     info?.ok === 1 && info.is_free !== 1 && (info.price_at === null || now - info.price_at > TTL.price);
   const reviewsStale = !info || info.reviews_at === null || now - info.reviews_at > TTL.reviews;
-  return { details: detailsStale || priceStale, reviews: reviewsStale };
+  return { details: detailsStale || i18nStale || priceStale, reviews: reviewsStale };
 }
 
 /** 一款游戏要写进去的商店数据，两种来源（批量接口、appdetails）都先整理成这个样子 */
@@ -250,6 +264,7 @@ export function appWriteStatements(
   db: D1Database,
   appid: number,
   cc: string,
+  lang: string,
   rec: AppRecord | null,
   reviews: ReviewSummary | null,
 ): D1PreparedStatement[] {
@@ -257,18 +272,23 @@ export function appWriteStatements(
   const stmts: D1PreparedStatement[] = [];
   if (rec) {
     const mcKnown = rec.metacritic !== undefined;
+    const genreStr = joinGenres(rec.genres, lang);
+    const keepDefaultText = lang === "schinese";
     stmts.push(
       db
         .prepare(
           `INSERT INTO apps (appid, ok, name, header_image, metacritic, is_free, updated_at, release_year, short_desc,
                              developers, publishers, genres, cover_image, hero_image, metacritic_at)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, CASE WHEN ?15 THEN ?7 END)
-           ON CONFLICT(appid) DO UPDATE SET ok = ?2, name = COALESCE(?3, name), header_image = COALESCE(?4, header_image),
+           ON CONFLICT(appid) DO UPDATE SET ok = ?2, name = COALESCE(CASE WHEN ?16 THEN ?3 END, name, ?3),
+             header_image = COALESCE(?4, header_image),
              metacritic = CASE WHEN ?15 THEN ?5 ELSE metacritic END,
              metacritic_at = CASE WHEN ?15 THEN ?7 ELSE metacritic_at END,
              is_free = ?6, updated_at = ?7,
-             release_year = COALESCE(?8, release_year), short_desc = COALESCE(?9, short_desc),
-             developers = COALESCE(?10, developers), publishers = COALESCE(?11, publishers), genres = COALESCE(?12, genres),
+             release_year = COALESCE(?8, release_year),
+             short_desc = COALESCE(CASE WHEN ?16 THEN ?9 END, short_desc, ?9),
+             developers = COALESCE(?10, developers), publishers = COALESCE(?11, publishers),
+             genres = COALESCE(CASE WHEN ?16 THEN ?12 END, genres, ?12),
              cover_image = COALESCE(?13, cover_image), hero_image = COALESCE(?14, hero_image)`,
         )
         .bind(
@@ -283,29 +303,39 @@ export function appWriteStatements(
           rec.short_desc,
           join(rec.developers),
           join(rec.publishers),
-          join(rec.genres),
+          genreStr,
           rec.cover_image,
           rec.hero_image,
           mcKnown ? 1 : 0,
+          keepDefaultText ? 1 : 0,
         ),
+      db
+        .prepare(
+          `INSERT INTO app_i18n (appid, lang, name, genres, short_desc, score_desc, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           ON CONFLICT(appid, lang) DO UPDATE SET
+             name = COALESCE(?3, name), genres = COALESCE(?4, genres),
+             short_desc = COALESCE(?5, short_desc), score_desc = COALESCE(?6, score_desc),
+             updated_at = ?7`,
+        )
+        .bind(appid, lang, rec.name, genreStr, rec.short_desc, reviews?.score_desc ?? null, now),
     );
-    /* 开发商、发行商、类型另存一份到 app_terms（apps 上拼好的字符串是给读取用的冗余）。
-       这次给了哪一类，就整类替换；没给的保留旧的 */
-    const terms: [string, string[] | null][] = [
-      ["developer", rec.developers],
-      ["publisher", rec.publishers],
-      ["genre", rec.genres],
+    /* 开发商、发行商、类型另存一份到 app_terms（developer/publisher 不分语言用 ''，genre 按 lang 分开存） */
+    const terms: [string, string, string[] | null][] = [
+      ["developer", "", rec.developers],
+      ["publisher", "", rec.publishers],
+      ["genre", lang, rec.genres],
     ];
-    for (const [kind, list] of terms) {
+    for (const [kind, termLang, list] of terms) {
       if (!list || list.length === 0) continue;
       stmts.push(
-        db.prepare(`DELETE FROM app_terms WHERE appid = ?1 AND kind = ?2`).bind(appid, kind),
+        db.prepare(`DELETE FROM app_terms WHERE appid = ?1 AND kind = ?2 AND lang = ?3`).bind(appid, kind, termLang),
         db
           .prepare(
-            `INSERT OR IGNORE INTO app_terms (appid, kind, name, pos)
-             SELECT ?1, ?2, value, key + 1 FROM json_each(?3)`,
+            `INSERT OR IGNORE INTO app_terms (appid, kind, lang, name, pos)
+             SELECT ?1, ?2, ?3, value, key + 1 FROM json_each(?4)`,
           )
-          .bind(appid, kind, JSON.stringify(list)),
+          .bind(appid, kind, termLang, JSON.stringify(list)),
       );
     }
     /* 要卖钱的游戏总写一行价格，商店暂时没有可买选项时写空价格，也记下查过的时间，免得一直重查 */
@@ -322,6 +352,12 @@ export function appWriteStatements(
           .bind(appid, cc, p?.currency ?? null, p?.initial ?? null, p?.final ?? null, p?.discount ?? null, p?.formatted ?? null, now),
       );
     }
+  } else if (reviews?.score_desc) {
+    stmts.push(
+      db
+        .prepare(`UPDATE app_i18n SET score_desc = ?3 WHERE appid = ?1 AND lang = ?2`)
+        .bind(appid, lang, reviews.score_desc),
+    );
   }
   if (reviews) {
     stmts.push(
@@ -329,10 +365,10 @@ export function appWriteStatements(
         .prepare(
           `INSERT INTO app_reviews (appid, score, score_desc, positive, negative, total, updated_at)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-           ON CONFLICT(appid) DO UPDATE SET score = ?2, score_desc = ?3, positive = ?4, negative = ?5,
-             total = ?6, updated_at = ?7`,
+           ON CONFLICT(appid) DO UPDATE SET score = ?2, score_desc = COALESCE(CASE WHEN ?8 THEN ?3 END, score_desc, ?3),
+             positive = ?4, negative = ?5, total = ?6, updated_at = ?7`,
         )
-        .bind(appid, reviews.score, reviews.score_desc, reviews.positive, reviews.negative, reviews.total, now),
+        .bind(appid, reviews.score, reviews.score_desc, reviews.positive, reviews.negative, reviews.total, now, lang === "schinese" ? 1 : 0),
     );
   }
   return stmts;
@@ -384,8 +420,14 @@ export async function saveTagNames(db: D1Database, lang: string, tags: { tagid: 
     .run();
 }
 
-export async function markFillQueued(db: D1Database, steamid: string, at: number) {
-  await db.prepare(`UPDATE libraries SET fill_queued_at = ?2 WHERE steamid = ?1`).bind(steamid, at).run();
+export async function markFillQueued(db: D1Database, steamid: string, lang: string, cc: string, at: number) {
+  await db
+    .prepare(
+      `INSERT INTO library_fills (steamid, lang, cc, queued_at) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(steamid, lang, cc) DO UPDATE SET queued_at = ?4`,
+    )
+    .bind(steamid, lang, cc, at)
+    .run();
 }
 
 export async function getAchievements(db: D1Database, steamid: string, appid: number) {
@@ -415,6 +457,7 @@ export async function deleteUserData(db: D1Database, steamid: string) {
   await db.batch([
     db.prepare(`DELETE FROM sessions WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM user_games WHERE steamid = ?1`).bind(steamid),
+    db.prepare(`DELETE FROM library_fills WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM libraries WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM achievements WHERE steamid = ?1`).bind(steamid),
     db.prepare(`DELETE FROM users WHERE steamid = ?1`).bind(steamid),
@@ -426,18 +469,22 @@ export async function deleteExpiredSessions(db: D1Database, now: number) {
   await db.prepare(`DELETE FROM sessions WHERE expires_at <= ?1`).bind(now).run();
 }
 
-/** 定时任务：找最旧的价格和评分去刷新 */
-export async function staleAppids(db: D1Database, cc: string, limit: number): Promise<number[]> {
+/** 定时任务：找最旧的价格、本地化详情和评分去刷新 */
+export async function staleAppids(db: D1Database, cc: string, lang: string, limit: number): Promise<number[]> {
   const now = Date.now();
   const { results } = await db
     .prepare(
       `SELECT appid FROM (
          SELECT appid, updated_at FROM app_prices WHERE cc = ?1 AND updated_at < ?2
          UNION ALL
-         SELECT appid, updated_at FROM app_reviews WHERE updated_at < ?3
-       ) GROUP BY appid ORDER BY MIN(updated_at) LIMIT ?4`,
+         SELECT appid, updated_at FROM app_i18n WHERE lang = ?3 AND updated_at < ?4
+         UNION ALL
+         SELECT r.appid, r.updated_at FROM app_reviews r
+           JOIN app_i18n i ON i.appid = r.appid AND i.lang = ?3
+          WHERE r.updated_at < ?5
+       ) GROUP BY appid ORDER BY MIN(updated_at) LIMIT ?6`,
     )
-    .bind(cc, now - TTL.price, now - TTL.reviews, limit)
+    .bind(cc, now - TTL.price, lang, now - TTL.details, now - TTL.reviews, limit)
     .all<{ appid: number }>();
   return results.map((r) => r.appid);
 }

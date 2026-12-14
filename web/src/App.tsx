@@ -7,6 +7,7 @@ import { Detail, closeDetail } from "./components/Detail";
 import { ShareSheet } from "./components/ShareSheet";
 import { setGlow } from "./gallery/images";
 import { boot } from "./actions";
+import { tr } from "./lib/i18n";
 import * as st from "./store";
 
 export function App() {
@@ -31,7 +32,7 @@ export function App() {
             <SkinTabs />
             <Stage />
             <Caption />
-            <p class="foot">游戏数据、价格和评测来自 Steam，价格按本站设置的地区显示，每天更新。本站与 Valve 和 Steam 无关。</p>
+            <p class="foot">{tr().detail.footFull}</p>
           </div>
         </Match>
       </Switch>

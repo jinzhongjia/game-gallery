@@ -1,5 +1,6 @@
 /* 封面和印刷面：全部用 canvas 现画 */
-import { type Game, metaLine, priceTxt, tier, storeUrl } from "../lib/game";
+import { type Game, metaLine, priceTxt, tier, storeUrl, hoursTxt, ago } from "../lib/game";
+import { tr } from "../lib/i18n";
 import { qrMatrix } from "../lib/qr";
 
 type Ctx = CanvasRenderingContext2D;
@@ -21,6 +22,22 @@ export function rr(x: Ctx, X: number, Y: number, W: number, H: number, R: number
 function wrapChars(x: Ctx, s: string, w: number) {
   const out: string[] = []; let line = "";
   for (const ch of s) { if (x.measureText(line + ch).width > w && line) { out.push(line); line = ch.trim() ? ch : "" } else line += ch }
+  if (line) out.push(line); return out;
+}
+/* 英文按词换行，中文或超长词退回按字换行 */
+function wrapText(x: Ctx, s: string, w: number) {
+  if (!/\s/.test(s)) return wrapChars(x, s, w);
+  const out: string[] = []; let line = "";
+  for (const word of s.split(/\s+/)) {
+    if (!word) continue;
+    const t = line ? line + " " + word : word;
+    if (x.measureText(t).width <= w) { line = t; continue }
+    if (line) { out.push(line); line = "" }
+    if (x.measureText(word).width <= w) { line = word; continue }
+    const parts = wrapChars(x, word, w);
+    out.push(...parts.slice(0, -1));
+    line = parts[parts.length - 1] || "";
+  }
   if (line) out.push(line); return out;
 }
 function fitTitle(x: Ctx, text: string, fam: Font, maxW: number, maxLines: number, start: number, min: number) {
@@ -150,28 +167,35 @@ export function discFace(g: Game) {
   x.restore(); return c;
 }
 function discPrint(x: Ctx, g: Game, S: number, C: number) {
-  /* 底图：宣传大图（不带字）> 模糊的封面 > 生成图 */
-  if (g.imHero) {
-    const im = g.imHero, s = Math.max(S / im.naturalWidth, S / im.naturalHeight) * 1.08, w = im.naturalWidth * s, h = im.naturalHeight * s;
+  /* 底图：宣传大图（不带字）> 清晰封面/头图 > 生成图（不再做 24×24 糊底） */
+  const hasHero = !!g.imHero;
+  const fallbackImg = !hasHero ? (g.imC || g.imH) : null;
+  if (hasHero) {
+    const im = g.imHero!, s = Math.max(S / im.naturalWidth, S / im.naturalHeight) * 1.08, w = im.naturalWidth * s, h = im.naturalHeight * s;
     x.drawImage(im, (S - w) / 2, (S - h) / 2, w, h);
-  } else if (g.imC || g.imH) {
-    blurFill(x, (g.imC || g.imH)!, 0, 0, S, S);
+  } else if (fallbackImg) {
+    drawImg(x, fallbackImg, 0, 0, S, S);
   } else artBase(x, g, S, S);
-  /* 下半圈压暗一点，logo 才清楚；边上再压一圈，像印刷的晕边 */
-  let gr = x.createLinearGradient(0, C * 1.1, 0, S); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.55)"); x.fillStyle = gr; x.fillRect(0, C * 1.1, S, S);
-  gr = x.createRadialGradient(C, C, C * .7, C, C, C); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.35)"); x.fillStyle = gr; x.fillRect(0, 0, S, S);
-  /* logo 放在中孔下面那一段弧里 */
-  const bw = C * 1.12, bh = C * .36, by = C * (1 + MIRROR + .1);
-  x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 10;
-  if (g.imLogo && g.logoBox) {
-    const [lx, ly, lw, lh] = g.logoBox, s = Math.min(bw / lw, bh / lh), w = lw * s, h = lh * s;
-    x.drawImage(g.imLogo, lx, ly, lw, lh, C - w / 2, by + (bh - h) / 2, w, h);
-  } else {
-    const fam = font(g), ft = fitTitle(x, g.n, fam, bw, 2, 44, 14), lh = ft.s * 1.05, top = by + (bh - lh * ft.lines.length) / 2 + ft.s * .85;
-    x.font = `${fam.w} ${ft.s}px ${fam.f}`; x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic";
-    ft.lines.forEach((l, i) => x.fillText(l, C, top + i * lh));
+  /* 边上压一圈像印刷的晕边；有单独 logo/标题时下半圈再压暗一点保证清晰 */
+  const drawLabel = hasHero || !fallbackImg;
+  if (drawLabel) {
+    const gr = x.createLinearGradient(0, C * 1.1, 0, S); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.55)"); x.fillStyle = gr; x.fillRect(0, C * 1.1, S, S);
   }
-  x.restore();
+  const vig = x.createRadialGradient(C, C, C * .7, C, C, C); vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(0,0,0,.35)"); x.fillStyle = vig; x.fillRect(0, 0, S, S);
+  /* logo 放在中孔下面那一段弧里（回退封面图本身已带游戏名，避免文字叠重） */
+  if (drawLabel) {
+    const bw = C * 1.12, bh = C * .36, by = C * (1 + MIRROR + .1);
+    x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 10;
+    if (g.imLogo && g.logoBox) {
+      const [lx, ly, lw, lh] = g.logoBox, s = Math.min(bw / lw, bh / lh), w = lw * s, h = lh * s;
+      x.drawImage(g.imLogo, lx, ly, lw, lh, C - w / 2, by + (bh - h) / 2, w, h);
+    } else {
+      const fam = font(g), ft = fitTitle(x, g.n, fam, bw, 2, 44, 14), lh = ft.s * 1.05, top = by + (bh - lh * ft.lines.length) / 2 + ft.s * .85;
+      x.font = `${fam.w} ${ft.s}px ${fam.f}`; x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic";
+      ft.lines.forEach((l, i) => x.fillText(l, C, top + i * lh));
+    }
+    x.restore();
+  }
   /* 外圈底部的小字，像真盘上的版权行 */
   const fine = [g.y ? "© " + g.y : "", g.pub || g.dev].filter(Boolean).join(" ").toUpperCase();
   if (fine) arcText(x, fine.length > 48 ? fine.slice(0, 47) + "…" : fine, C, C * .915, `500 ${Math.round(S / 46)}px ${UI}`, "rgba(255,255,255,.62)");
@@ -212,14 +236,14 @@ export function backArt(g: Game, kind: "cart" | "case") {
   x.fillStyle = "#141518"; x.font = `${fam.w} ${ft.s}px ${fam.f}`; ft.lines.forEach(l => { y += ft.s; x.fillText(l, P, y); y += ft.s * .12 });
   x.fillStyle = "#6a6e76"; x.font = `400 ${cart ? 10 : 12}px ${UI}`; y += cart ? 14 : 20; x.fillText([g.dev, g.y].filter(Boolean).join(" · "), P, y);
   const fs = cart ? 11 : 14, lh = fs * 1.55; x.fillStyle = "#2b2d32"; x.font = `400 ${fs}px ${UI}`; y += lh + 2;
-  wrapChars(x, g.desc, W - P * 2).slice(0, cart ? 3 : 6).forEach(l => { x.fillText(l, P, y); y += lh });
+  wrapText(x, g.desc, W - P * 2).slice(0, cart ? 3 : 6).forEach(l => { x.fillText(l, P, y); y += lh });
   if (!cart) {
     y += 14; const t = tier(g); x.fillStyle = t[1] === "good" ? "#1d7a4a" : t[1] === "mid" ? "#8a6200" : "#a8261b"; x.font = `600 15px ${UI}`;
     x.fillText(g.r === null ? t[0] : `${t[0]} · ${g.r}%`, P, y); x.fillStyle = "#141518"; x.font = `600 22px ${UI}`; x.fillText(priceTxt(g), P, y + 34);
   }
-  x.fillStyle = "#9a9da3"; x.font = `400 ${cart ? 9 : 10}px ${UI}`; x.fillText("数据来自 Steam · 本站与 Valve 无关", P, H - P * .7);
+  x.fillStyle = "#9a9da3"; x.font = `400 ${cart ? 9 : 10}px ${UI}`; x.fillText(tr().art.backFoot, P, H - P * .7);
   const qs = cart ? 76 : 104, qy = H - (cart ? P * .5 : P) - qs;
-  if (drawQR(x, storeUrl(g), W - P - qs, qy, qs, K)) { x.fillStyle = "#6a6e76"; x.font = `400 ${cart ? 9 : 11}px ${UI}`; x.fillText("扫码打开 Steam 商店页", P, H - P * .7 - (cart ? 13 : 16)) }
+  if (drawQR(x, storeUrl(g), W - P - qs, qy, qs, K)) { x.fillStyle = "#6a6e76"; x.font = `400 ${cart ? 9 : 11}px ${UI}`; x.fillText(tr().art.scanQr, P, H - P * .7 - (cart ? 13 : 16)) }
   return c;
 }
 export function plainBack(kind: "cart" | "case") {
@@ -296,10 +320,137 @@ export function trayArt() {
   x.fillStyle = "#1c1e23"; x.beginPath(); x.arc(cx, cy, 30, 0, 7); x.fill(); x.fillStyle = "#26282e"; x.beginPath(); x.arc(cx, cy, 14, 0, 7); x.fill();
   x.fillStyle = "rgba(255,255,255,.05)"; x.fillRect(W - 26, 18, 10, 40); x.fillRect(W - 26, H - 58, 10, 40); return c;
 }
-export function manualArt() {
-  const W = 320, H = 445, c = cvs(W, H), x = ctx(c); x.fillStyle = "#e9e6de"; x.fillRect(0, 0, W, H);
-  x.fillStyle = "#26282d"; x.font = `600 18px ${UI}`; x.fillText("操作说明", 26, 48);
-  x.fillStyle = "rgba(0,0,0,.1)"; for (let i = 0; i < 12; i++) x.fillRect(26, 80 + i * 24, (W - 52) * (.55 + ((i * 41) % 45) / 100), 8); return c;
+export interface ManualMeta {
+  owner: string | null;
+  index: number;
+  total: number;
+}
+
+function fitOne(x: Ctx, s: string, maxW: number): string {
+  if (x.measureText(s).width <= maxW) return s;
+  let out = s;
+  while (out.length > 1 && x.measureText(out + "…").width > maxW) out = out.slice(0, -1);
+  return out + "…";
+}
+
+/* 未打开的光盘盒共用一张纯纸面，省显存 */
+export function plainManual() {
+  const W = 64, H = 88, c = cvs(W, H), x = ctx(c);
+  x.fillStyle = "#efeae0"; x.fillRect(0, 0, W, H);
+  return c;
+}
+
+/* 光盘盒左侧内页：这款游戏的复古纸质个人收藏卡 / 游玩档案 */
+export function manualArt(g: Game, meta: ManualMeta) {
+  const W = 320, H = 445, P = 22, K = 2, c = cvs(W * K, H * K), x = ctx(c);
+  x.scale(K, K);
+  const t = tr();
+
+  /* 温润复古纸底 + 顶部主题色条 + 细内框 */
+  const bg = x.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#f3efe6"); bg.addColorStop(1, "#eae4d8");
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  const accent = `hsl(${g.hu} 52% 44%)`;
+  x.fillStyle = accent; x.fillRect(0, 0, W, 5);
+  x.strokeStyle = "rgba(38,40,45,.1)"; x.lineWidth = 1;
+  rr(x, 11.5, 13.5, W - 23, H - 25, 4); x.stroke();
+  x.textBaseline = "alphabetic";
+
+  /* 眉标 + 收藏编号 */
+  x.fillStyle = "#7a756b"; x.font = `600 9.5px ${UI}`;
+  x.fillText(t.art.manualCard, P, 30);
+  const digits = Math.max(2, String(meta.total).length);
+  const numTxt = `#${String(meta.index).padStart(digits, "0")} / ${String(meta.total).padStart(digits, "0")}`;
+  x.textAlign = "right"; x.fillStyle = "#524e47"; x.font = `500 10px ui-monospace,Menlo,monospace`;
+  x.fillText(numTxt, W - P, 30); x.textAlign = "left";
+
+  /* 顶部横版小图 */
+  const aw = W - P * 2, ah = 108, ay = 39;
+  x.save(); rr(x, P, ay, aw, ah, 6); x.clip();
+  const img = g.imH || g.imC;
+  if (img) drawImg(x, img, P, ay, aw, ah);
+  else { x.translate(P, ay); artBase(x, g, aw, ah) }
+  x.restore();
+  x.strokeStyle = "rgba(0,0,0,.14)"; x.lineWidth = 1;
+  rr(x, P + .5, ay + .5, aw - 1, ah - 1, 6); x.stroke();
+
+  /* 游戏标题与类型/年份/开发商 */
+  const fam = font(g), ft = fitTitle(x, g.n, fam, aw, 2, 19, 13);
+  let y = ay + ah + 8;
+  x.fillStyle = "#181a1f"; x.font = `${fam.w} ${ft.s}px ${fam.f}`;
+  ft.lines.forEach(l => { y += ft.s + 2; x.fillText(l, P, y) });
+  y += 16;
+  const sub = [g.g, g.y ? String(g.y) : "", g.dev].filter(Boolean).join(" · ");
+  if (sub) {
+    x.fillStyle = "#6e6a62"; x.font = `400 10.5px ${UI}`;
+    x.fillText(fitOne(x, sub, aw), P, y);
+  }
+
+  /* 分割线 */
+  const rule = (ry: number) => { x.fillStyle = "rgba(38,40,45,.12)"; x.fillRect(P, ry, aw, 1) };
+  y += 12; rule(y);
+
+  /* 2×2 个人游玩档案网格 */
+  const colW = (aw - 14) / 2, c2 = P + colW + 14;
+  const stat = (cx: number, sy: number, label: string, val: string) => {
+    x.fillStyle = "#7d786e"; x.font = `500 9.5px ${UI}`; x.fillText(label, cx, sy);
+    x.fillStyle = "#181a1f"; x.font = `600 13.5px ${UI}`; x.fillText(fitOne(x, val, colW), cx, sy + 18);
+  };
+  y += 20;
+  stat(P, y, t.art.owner, meta.owner || t.art.ownerFallback);
+  stat(c2, y, t.art.playtime, hoursTxt(g));
+  y += 42;
+  stat(P, y, t.art.lastTwoWeeks, g.two ? t.game.hours(g.two) : "0");
+  stat(c2, y, t.art.lastPlayed, g.last === null && g.h ? t.detail.unknown : ago(g.last));
+
+  y += 32; rule(y);
+
+  /* 成就进度条 */
+  y += 20;
+  const a = g.ach;
+  let achFrac = "…", achPct = 0, achNote = t.art.achLoading;
+  if (a) {
+    if (a.err || !a.has_stats) { achFrac = "—"; achNote = t.art.achNone }
+    else {
+      achPct = a.total ? Math.round(a.unlocked / a.total * 100) : 0;
+      achFrac = `${a.unlocked} / ${a.total}`;
+      achNote = a.unlocked ? t.art.achDone(achPct) : t.art.achZero;
+    }
+  }
+  x.fillStyle = "#7d786e"; x.font = `500 9.5px ${UI}`; x.fillText(t.art.achievements, P, y);
+  x.textAlign = "right"; x.fillStyle = "#26282d"; x.font = `600 11px ui-monospace,Menlo,monospace`;
+  x.fillText(achFrac, W - P, y); x.textAlign = "left";
+
+  const by = y + 9, bh = 6;
+  x.fillStyle = "rgba(38,40,45,.12)"; rr(x, P, by, aw, bh, 3); x.fill();
+  if (achPct > 0) {
+    x.fillStyle = achPct === 100 ? "#1f7a4c" : accent;
+    rr(x, P, by, Math.max(bh, aw * achPct / 100), bh, 3); x.fill();
+  }
+  x.fillStyle = "#6e6a62"; x.font = `400 10px ${UI}`; x.fillText(achNote, P, by + 20);
+
+  /* 底部印记：评分 + Metacritic + AppID */
+  const fy = H - 38; rule(fy);
+  let fx = P;
+  if (g.r !== null) {
+    const tone = tier(g)[1];
+    x.fillStyle = tone === "good" ? "#1d7a4a" : tone === "mid" ? "#8a6200" : "#a8261b";
+    x.font = `600 11px ${UI}`;
+    const rt = `Steam ${g.r}%`;
+    x.fillText(rt, fx, H - 18);
+    fx += x.measureText(rt).width + 10;
+  }
+  if (g.m) {
+    const badge = `MC ${g.m}`;
+    x.font = `600 9.5px ${UI}`;
+    const bw = x.measureText(badge).width + 10;
+    x.fillStyle = g.m >= 75 ? "#1f7a4c" : g.m >= 50 ? "#9c7212" : "#a8261b";
+    rr(x, fx, H - 29, bw, 15, 3); x.fill();
+    x.fillStyle = "#f4f1ea"; x.fillText(badge, fx + 5, H - 18.5);
+  }
+  x.textAlign = "right"; x.fillStyle = "#8a857b"; x.font = `400 9.5px ui-monospace,Menlo,monospace`;
+  x.fillText(`APPID ${g.id}`, W - P, H - 18); x.textAlign = "left";
+  return c;
 }
 export function shadowArt() {
   const S = 128, C = S / 2, c = cvs(S, S), x = ctx(c), g = x.createRadialGradient(C, C, 0, C, C, C);

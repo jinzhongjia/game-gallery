@@ -22,6 +22,7 @@ import {
 import { TTL, type Env, type FillMessage } from "./env";
 import { enqueueFill, handleFillMessage } from "./fill";
 import { json, numberOr, randomToken, readCookie, sameOrigin, sessionCookie, sha256Hex, sleep } from "./http";
+import { ALL_LOCALES, LOCALES, resolveLocale, type LocaleConfig } from "./i18n";
 import { buildLoginUrl, checkCallbackParams, verifyWithSteam } from "./openid";
 import { limiter } from "./ratelimit";
 import {
@@ -59,10 +60,13 @@ export default {
    */
   async scheduled(_ev: ScheduledController, env: Env, _ctx: ExecutionContext) {
     await deleteExpiredSessions(env.DB, Date.now());
-    const ids = await staleAppids(env.DB, env.DEFAULT_CC, 500);
-    await enqueueFill(env, ids, env.DEFAULT_CC);
+    for (const loc of ALL_LOCALES) {
+      const { cc, steamLang } = LOCALES[loc];
+      const ids = await staleAppids(env.DB, cc, steamLang, 250);
+      await enqueueFill(env, ids, cc, "items", steamLang);
+    }
     const mc = await metacriticPending(env.DB, 40);
-    await enqueueFill(env, mc, env.DEFAULT_CC, "metacritic");
+    await enqueueFill(env, mc, env.DEFAULT_CC, "metacritic", env.STORE_LANG);
   },
 
   async queue(batch: MessageBatch<FillMessage>, env: Env) {
@@ -87,8 +91,8 @@ export async function route(req: Request, env: Env, ctx: ExecutionContext): Prom
     if (!steamid) return json({ error: "login_required" }, { status: 401 });
     if (p === "/api/me" && m === "GET") return me(env, steamid);
     if (p === "/api/me" && m === "DELETE") return deleteMe(req, env, steamid);
-    if (p === "/api/sync" && m === "POST") return sync(req, env, steamid);
-    if (p === "/api/library" && m === "GET") return library(env, steamid, ctx);
+    if (p === "/api/sync" && m === "POST") return sync(req, env, steamid, resolveLocale(req, url, env));
+    if (p === "/api/library" && m === "GET") return library(env, steamid, ctx, resolveLocale(req, url, env));
     if (p === "/api/achievements" && m === "GET") return achievements(url, env, steamid);
     return json({ error: "not_found" }, { status: 404 });
   }
@@ -171,7 +175,7 @@ async function deleteMe(req: Request, env: Env, steamid: string): Promise<Respon
   return json({ ok: true }, { headers: { "set-cookie": sessionCookie(SESSION, "", 0) } });
 }
 
-async function sync(req: Request, env: Env, steamid: string): Promise<Response> {
+async function sync(req: Request, env: Env, steamid: string, loc: LocaleConfig): Promise<Response> {
   if (!sameOrigin(req)) return json({ error: "bad_origin" }, { status: 403 });
   const lib = await getLibrary(env.DB, steamid);
   const now = Date.now();
@@ -189,35 +193,36 @@ async function sync(req: Request, env: Env, steamid: string): Promise<Response> 
     return json({ error: "steam_unavailable" }, { status: 502 });
   }
   await saveLibrary(env.DB, steamid, result.visible, result.games);
-  const queued = await queueMissing(env, steamid, result.games, now, true);
+  const queued = await queueMissing(env, steamid, result.games, now, true, loc);
   return json({ visible: result.visible, game_count: result.games.length, queued_batches: queued });
 }
 
-async function library(env: Env, steamid: string, ctx: ExecutionContext): Promise<Response> {
-  const cc = env.DEFAULT_CC;
-  const { lib, games } = await getLibraryView(env.DB, steamid, cc);
+async function library(env: Env, steamid: string, ctx: ExecutionContext, loc: LocaleConfig): Promise<Response> {
+  const { cc, steamLang, locale } = loc;
+  const { lib, games } = await getLibraryView(env.DB, steamid, cc, steamLang);
   if (!lib) return json({ synced: false, games: [] });
   const now = Date.now();
 
   let pending = 0;
   const out = games.map((g) => {
-    if (g.details_at === null) pending++;
+    if (g.details_at === null || g.i18n_at === null || (g.ok === 1 && g.is_free !== 1 && g.price_at === null)) pending++;
     return mergeGame(g, g);
   });
 
-  // 缺数据或数据过期：最多每 10 分钟替这个用户入队一次，不拖慢响应
+  // 缺数据或数据过期：按 (用户, 语言, 地区) 最多每 10 分钟入队一次，切换语言时立即补齐
   if (lib.fill_queued_at === null || now - lib.fill_queued_at > TTL.fillRequeue) {
     const missing = games.filter((g) => {
       const n = needsFill(g, now);
       return n.details || n.reviews;
     });
-    if (missing.length) ctx.waitUntil(queueMissing(env, steamid, missing, now, false));
+    if (missing.length) ctx.waitUntil(queueMissing(env, steamid, missing, now, false, loc));
   }
 
   return json({
     synced: true,
     visible: lib.visible === 1,
     synced_at: lib.synced_at,
+    lang: locale,
     cc,
     pending,
     games: out,
@@ -230,7 +235,7 @@ export function mergeGame(g: OwnedGame, a: AppInfo | undefined) {
   const cdn = `https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/${g.appid}`;
   return {
     appid: g.appid,
-    name: g.name,
+    name: a?.i18n_name || g.name,
     playtime: g.playtime,
     playtime_2weeks: g.playtime_2weeks ?? 0,
     last_played_at: g.last_played_at,
@@ -240,7 +245,7 @@ export function mergeGame(g: OwnedGame, a: AppInfo | undefined) {
     // 光盘印刷面用：不带字的宣传大图 + 透明底的官方 logo（老游戏可能没有，前端会退回）
     hero: img(a?.hero_image ?? `${cdn}/library_hero.jpg`),
     logo: img(`${cdn}/logo.png`),
-    loaded: !!a && a.details_at !== null,
+    loaded: !!a && a.details_at !== null && a.i18n_at !== null,
     delisted: a?.ok === 0,
     is_free: a?.is_free === null || a?.is_free === undefined ? null : a.is_free === 1,
     price:
@@ -268,10 +273,10 @@ export function mergeGame(g: OwnedGame, a: AppInfo | undefined) {
   };
 }
 
-async function queueMissing(env: Env, steamid: string, games: OwnedGame[], now: number, check: boolean) {
+async function queueMissing(env: Env, steamid: string, games: OwnedGame[], now: number, check: boolean, loc: LocaleConfig) {
   let ids = games.map((g) => g.appid);
   if (check) {
-    const info = await getAppInfo(env.DB, ids, env.DEFAULT_CC);
+    const info = await getAppInfo(env.DB, ids, loc.cc, loc.steamLang);
     ids = ids.filter((id) => {
       const n = needsFill(info.get(id), now);
       return n.details || n.reviews;
@@ -280,8 +285,8 @@ async function queueMissing(env: Env, steamid: string, games: OwnedGame[], now: 
   // 先补玩得多的，用户最先看到的就是这些
   const order = new Map(games.map((g) => [g.appid, g.playtime ?? 0]));
   ids.sort((x, y) => (order.get(y) ?? 0) - (order.get(x) ?? 0));
-  const n = await enqueueFill(env, ids, env.DEFAULT_CC);
-  await markFillQueued(env.DB, steamid, now);
+  const n = await enqueueFill(env, ids, loc.cc, "items", loc.steamLang);
+  await markFillQueued(env.DB, steamid, loc.steamLang, loc.cc, now);
   return n;
 }
 
@@ -351,11 +356,12 @@ async function probe(req: Request, url: URL, env: Env): Promise<Response> {
   const start = Math.max(1, numberOr(url.searchParams.get("start"), 10));
   const results: { appid: number; status: number | string; ms: number; retry_after?: string | null }[] = [];
 
+  const loc = resolveLocale(req, url, env);
   for (let i = 0; i < n; i++) {
     const appid = start + i * 10; // 10、20、30…是早期 Valve 游戏，存在的居多
     const t = Date.now();
     try {
-      const d = await fetchAppDetails(appid, env.DEFAULT_CC, env.STORE_LANG);
+      const d = await fetchAppDetails(appid, loc.cc, loc.steamLang);
       results.push({ appid, status: d.ok ? 200 : "ok_false", ms: Date.now() - t });
     } catch (err) {
       const e = err instanceof SteamHttpError ? err : null;
@@ -387,10 +393,11 @@ async function debugItems(req: Request, url: URL, env: Env): Promise<Response> {
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0)
     .slice(0, STORE_ITEMS_MAX);
+  const loc = resolveLocale(req, url, env);
   try {
     const t = Date.now();
-    const items = await fetchStoreItems(env.STEAM_API_KEY, ids, env.DEFAULT_CC, env.STORE_LANG);
-    const tags = await fetchTagList(env.STEAM_API_KEY, env.STORE_LANG);
+    const items = await fetchStoreItems(env.STEAM_API_KEY, ids, loc.cc, loc.steamLang);
+    const tags = await fetchTagList(env.STEAM_API_KEY, loc.steamLang);
     const names = new Map(tags.map((x) => [x.tagid, x.name]));
     return json({ ms: Date.now() - t, tag_count: tags.length, items: items.map((it) => ({ ...it, tags: it.tagids.map((id) => names.get(id) ?? id) })) });
   } catch (err) {

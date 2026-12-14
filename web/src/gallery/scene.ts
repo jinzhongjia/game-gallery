@@ -14,6 +14,7 @@ export interface GalleryEvents {
   onOpen(open: boolean): void;
   onImage(g: Game): void;
   onLost(): void;
+  owner?(): string | null;
 }
 
 /* 尺寸：宽、高、厚，多米诺间距。原点在底面中心，正面朝 +z */
@@ -29,7 +30,7 @@ interface Pose { p: T.Vector3; q: T.Quaternion; s: number; vis: boolean; mir: bo
 interface Item {
   g: Game; grp: T.Group; body: Partial<Record<Skin, T.Group>>; p: T.Vector3; q: T.Quaternion; s: number; vis: boolean;
   mir: T.Group | null; mirSkin: Skin | null; pairs: [T.Object3D, T.Object3D][]; shp: Shadow; sh: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>;
-  back: { cart?: T.Mesh; case?: T.Mesh; disc?: T.Mesh; cartDone?: boolean; caseDone?: boolean; discDone?: boolean }; stand: T.Mesh | null; lid: T.Group | null; caseDisc: T.MeshPhysicalMaterial | null;
+  back: { cart?: T.Mesh; case?: T.Mesh; manual?: T.Mesh; disc?: T.Mesh; cartDone?: boolean; caseDone?: boolean; discDone?: boolean }; stand: T.Mesh | null; lid: T.Group | null; caseDisc: T.MeshPhysicalMaterial | null;
 }
 
 function rrShape(w: number, h: number, r: number, ch?: number) {
@@ -124,6 +125,32 @@ export class Gallery {
   flip() { if (!this.insp) return; this.ryTo = Math.round(this.ry / PI) * PI + PI; this.lastRot = performance.now() / 1000 }
   /* 封面图到了或数据更新了：丢掉这款已经画好的贴图，下一帧重画 */
   invalidate(g: Game) { A.forgetArt(g); this.release(g) }
+  private manualMeta(g: Game): A.ManualMeta { return { owner: this.ev.owner?.() ?? null, index: g.i + 1, total: this.items.length } }
+  /* 成就等个人数据补齐后，原地刷新当前已打开光盘盒的收藏卡 */
+  refreshManual(g: Game) {
+    const it = this.items[g.i];
+    if (!it || !it.back.manual || !it.back.caseDone) return;
+    const old = it.back.manual.material as T.MeshStandardMaterial;
+    const map = this.tex(A.manualArt(g, this.manualMeta(g)));
+    if (old !== this.mats.get("manual")) { old.map?.dispose(); old.map = map; old.needsUpdate = true }
+    else it.back.manual.material = mStd({ map, roughness: .82 });
+  }
+  /* 宣传大图 / logo 补齐后，原地刷新光盘盒里那张光盘的印刷面 */
+  private refreshCaseDisc(g: Game) {
+    if (this.skin !== "case") { this.invalidate(g); return }
+    const df = this.mats.get("df" + g.i) as T.MeshPhysicalMaterial | undefined;
+    if (df) { df.map?.dispose(); df.dispose(); this.mats.delete("df" + g.i) }
+    const it = this.items[g.i];
+    if (it && it.caseDisc && it.back.caseDone) {
+      it.caseDisc.map = this.discFrontMat(g).map; it.caseDisc.needsUpdate = true;
+    }
+  }
+  refreshLocale() {
+    for (const it of this.items) {
+      if (it.back.cartDone || it.back.caseDone) { A.forgetArt(it.g); this.release(it.g) }
+    }
+    if (this.insp && this.F.length) { const it = this.items[this.F[this.cur]!]; if (it) { this.ensureBody(it); this.ensureBack(it) } }
+  }
   canvasEl() { return this.canvas }
   dispose() { this.alive = false; cancelAnimationFrame(this.raf); this.off.forEach(f => f()); this.renderer.dispose() }
   resize(w: number, h: number) {
@@ -202,16 +229,18 @@ export class Gallery {
     const hinge = new T.Group(); hinge.position.set(-W / 2, H / 2, 0); o.add(hinge);
     const lid = new T.Mesh(geo.half, plastic); lid.position.set(W / 2, 0, th / 2); hinge.add(lid);
     const cover = new T.Mesh(geo.cover, mPhy({ map: this.tex(A.caseCover(g)), roughness: .32, clearcoat: 1, clearcoatRoughness: .07 })); cover.position.set(W / 2, 0, th + .0012); hinge.add(cover);
-    const man = new T.Mesh(geo.cover, this.M("manual", () => mStd({ map: this.tex(A.manualArt()), roughness: .8 }))); man.rotation.y = PI; man.position.set(W / 2, 0, -.0012); hinge.add(man);
+    const man = new T.Mesh(geo.cover, this.M("manual", () => mStd({ map: this.tex(A.plainManual()), roughness: .82 }))); man.rotation.y = PI; man.position.set(W / 2, 0, -.0012); hinge.add(man); it.back.manual = man;
     it.lid = hinge; return o;
   }
-  /* 只给拿在手里的那一款画专属背面，省显存 */
+  /* 只给拿在手里的那一款画专属背面和收藏卡，省显存 */
   private ensureBack(it: Item) {
     const g = it.g;
     if (this.skin === "cart" && it.back.cart && !it.back.cartDone) { it.back.cart.material = mStd({ map: this.tex(A.backArt(g, "cart")), roughness: .6 }); it.back.cartDone = true }
     if (this.skin === "case" && it.back.case && it.caseDisc && !it.back.caseDone) {
       it.back.case.material = mPhy({ map: this.tex(A.backArt(g, "case")), roughness: .35, clearcoat: .8, clearcoatRoughness: .2 });
+      if (it.back.manual) it.back.manual.material = mStd({ map: this.tex(A.manualArt(g, this.manualMeta(g))), roughness: .82 });
       it.caseDisc.map = this.discFrontMat(g).map; it.caseDisc.needsUpdate = true; it.back.caseDone = true;
+      loadDiscArt(g, x => this.refreshCaseDisc(x));
     }
     if (this.skin === "disc" && it.back.disc && !it.back.discDone) {
       const d = A.discDataSide(g); it.back.disc.material = this.dataSideMat(this.tex(d.map), this.dataTex(d.rough)); it.back.discDone = true;

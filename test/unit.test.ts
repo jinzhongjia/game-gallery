@@ -181,21 +181,43 @@ describe("rate limit slots", () => {
 describe("needsFill", () => {
   const now = 10 * TTL.details;
   const fresh: AppInfo = {
-    appid: 1, ok: 1, header_image: null, metacritic: null, is_free: 0,
-    developers: null, publishers: null, genres: null, release_year: null, short_desc: null,
-    details_at: now, currency: "CNY", initial: 1, final: 1, discount: 0, formatted: "", price_at: now,
+    appid: 1, ok: 1, header_image: null, cover_image: null, hero_image: null, metacritic: null, metacritic_at: now, is_free: 0,
+    developers: null, publishers: null, i18n_name: "Game", genres: null, release_year: null, short_desc: null,
+    details_at: now, i18n_at: now, currency: "CNY", initial: 1, final: 1, discount: 0, formatted: "", price_at: now,
     score: 1, score_desc: "", positive: 1, negative: 0, total: 1, reviews_at: now,
   };
   it("asks for everything when nothing is cached", () => {
     expect(needsFill(undefined, now)).toEqual({ details: true, reviews: true });
   });
-  it("skips fresh data and refreshes a stale price", () => {
+  it("skips fresh data and refreshes a stale price or missing i18n", () => {
     expect(needsFill(fresh, now)).toEqual({ details: false, reviews: false });
     expect(needsFill({ ...fresh, price_at: now - TTL.price - 1 }, now)).toEqual({ details: true, reviews: false });
+    expect(needsFill({ ...fresh, i18n_at: null }, now)).toEqual({ details: true, reviews: false });
   });
   it("does not chase prices for free or delisted games", () => {
     expect(needsFill({ ...fresh, is_free: 1, price_at: null }, now).details).toBe(false);
     expect(needsFill({ ...fresh, ok: 0, price_at: null }, now).details).toBe(false);
+  });
+});
+
+describe("i18n", () => {
+  it("resolves locale from query, Accept-Language, and env fallback", async () => {
+    const { parseLocale, localeFromAcceptLanguage, resolveLocale, joinGenres } = await import("../src/i18n");
+    expect(parseLocale("zh-CN")).toBe("zh");
+    expect(parseLocale("en-US")).toBe("en");
+    expect(parseLocale("english")).toBe("en");
+    expect(parseLocale("fr")).toBe(null);
+    expect(localeFromAcceptLanguage("fr-FR,en-US;q=0.9,zh-CN;q=0.8")).toBe("en");
+    expect(localeFromAcceptLanguage("zh-Hans-CN,en;q=0.8")).toBe("zh");
+    const env = { DEFAULT_CC: "cn", STORE_LANG: "schinese" };
+    expect(resolveLocale(new Request("https://x/api/library?lang=en"), new URL("https://x/api/library?lang=en"), env))
+      .toEqual({ locale: "en", steamLang: "english", cc: "us" });
+    expect(resolveLocale(new Request("https://x/api/library", { headers: { "accept-language": "en-US,en;q=0.9" } }), new URL("https://x/api/library"), env))
+      .toEqual({ locale: "en", steamLang: "english", cc: "us" });
+    expect(resolveLocale(new Request("https://x/api/library"), new URL("https://x/api/library"), env))
+      .toEqual({ locale: "zh", steamLang: "schinese", cc: "cn" });
+    expect(joinGenres(["Action", "Puzzle"], "english")).toBe("Action, Puzzle");
+    expect(joinGenres(["动作", "解谜"], "schinese")).toBe("动作、解谜");
   });
 });
 

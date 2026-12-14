@@ -3,6 +3,8 @@ import type { SteamRateLimiter } from "./ratelimit";
 export interface FillMessage {
   appids: number[];
   cc: string;
+  /** Steam 商店语言（schinese / english），省略时回退 env.STORE_LANG */
+  lang?: string;
   /** items = 批量接口补商店数据（默认）；metacritic = 用 appdetails 慢慢补 Metacritic */
   kind?: "items" | "metacritic";
 }

@@ -1,11 +1,14 @@
 /* 全站状态：Solid 信号。游戏数组本身不做成响应式（上千个对象），数据变了就让 tick 加一 */
 import { createSignal, createMemo, batch } from "solid-js";
 import { type Game, type Me, type Filter, type Skin, type Lay, FILTERS } from "./lib/game";
+import { type Dict, tr } from "./lib/i18n";
 import type { Gallery } from "./gallery/scene";
 
 export type Screen = "boot" | "login" | "priv" | "app";
+export type BootKey = keyof Dict["boot"];
 export const [screen, setScreen] = createSignal<Screen>("boot");
-export const [bootMsg, setBootMsg] = createSignal("正在打开你的陈列馆…");
+export const [bootKey, setBootKey] = createSignal<BootKey>("opening");
+export const bootMsg = () => tr().boot[bootKey()];
 export const [loginErr, setLoginErr] = createSignal(false);
 export const [me, setMe] = createSignal<Me | null>(null);
 export const [cc, setCc] = createSignal("cn");
