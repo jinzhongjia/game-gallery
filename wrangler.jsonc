@@ -5,6 +5,12 @@
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
 
+  // 绑定自定义域名并关闭默认 *.workers.dev 入口（需确保 nvimer.org 已托管在当前 Cloudflare 账号下）
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "steam-gallery.nvimer.org", "custom_domain": true }
+  ],
+
   // 部署前先用 Vite 把 web/ 里的 Solid + three.js 前端打包到 dist/
   "build": { "command": "npm run build" },
 
